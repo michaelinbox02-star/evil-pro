@@ -85,6 +85,14 @@ func tailLines(s string, n int) []string {
 	return parts
 }
 
+// fixResolverCmd makes /etc/resolv.conf a REAL file with public resolvers.
+// Writing *through* the systemd stub symlink only fills /run (tmpfs), so the
+// setting is lost on the next reboot: the symlink dangles, DNS dies and the
+// engine can no longer resolve the provider ("lookup login.microsoftonline.com
+// on [::1]:53: server misbehaving"). Public resolvers are used because the
+// engine itself binds :53.
+const fixResolverCmd = "chattr -i /etc/resolv.conf 2>/dev/null; if [ -L /etc/resolv.conf ]; then rm -f /etc/resolv.conf; fi; printf 'nameserver 1.1.1.1\\nnameserver 8.8.8.8\\nnameserver 1.0.0.1\\noptions timeout:2 attempts:2\\n' > /etc/resolv.conf; chmod 644 /etc/resolv.conf; true"
+
 func fileExists(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && !st.IsDir()
@@ -286,6 +294,7 @@ func (a *App) runRepair(j *Job, p *Profile) error {
 	defer c.Close()
 	a.ensureConfig(j, c, p)
 	a.syncCredsFromServer(p)
+	jrun(j, c, fixResolverCmd)
 	if _, err := jrun(j, c, "systemctl restart evilginx"); err != nil {
 		return err
 	}
@@ -362,7 +371,7 @@ func (a *App) runInstall(j *Job, p *Profile, opts InstallOpts) error {
 		if _, err := jrun(j, c, "systemctl stop systemd-resolved 2>/dev/null; systemctl disable systemd-resolved 2>/dev/null; true"); err != nil {
 			return err
 		}
-		jrun(j, c, "chattr -i /etc/resolv.conf 2>/dev/null; printf 'nameserver 1.1.1.1\\nnameserver 1.0.0.1\\n' > /etc/resolv.conf; true")
+		jrun(j, c, fixResolverCmd)
 	}
 
 	// directories -------------------------------------------------------------
