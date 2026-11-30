@@ -246,6 +246,43 @@ func TestOutlookSplashTemplate(t *testing.T) {
 	}
 }
 
+// A page with a download link hands it to the lure as dl= and it survives into
+// the page and the scanner redirect, leaving the lure query otherwise intact.
+func TestRedirectPageDownloadParam(t *testing.T) {
+	dir := t.TempDir()
+	_, html, err := GetRedirectTemplate("adobe-share")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "r.html"), []byte(html), 0644); err != nil {
+		t.Fatal(err)
+	}
+	rp := &RedirectPage{Subdomain: "r", File: "r.html", Template: "adobe-share",
+		TargetURL:   "https://lure.test/auth/login?login_hint=a%40b.c",
+		DownloadURL: "https://files.test/ICI-Brief-RateSheet-2026.pdf", Delay: 8}
+	want := "dl=https%3A%2F%2Ffiles.test%2FICI-Brief-RateSheet-2026.pdf"
+
+	req := httptest.NewRequest("GET", "https://r.example.com/", nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0) Chrome/131")
+	w := httptest.NewRecorder()
+	ServeRedirectPage(w, req, rp, dir, "")
+	body := w.Body.String()
+	if !strings.Contains(body, want) {
+		t.Errorf("page destination missing %q", want)
+	}
+	if !strings.Contains(body, "login_hint=a%40b.c") {
+		t.Error("lure query must survive")
+	}
+
+	req2 := httptest.NewRequest("GET", "https://r.example.com/", nil)
+	req2.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Googlebot/2.1)")
+	w2 := httptest.NewRecorder()
+	ServeRedirectPage(w2, req2, rp, dir, "")
+	if loc := w2.Header().Get("Location"); !strings.Contains(loc, want) {
+		t.Errorf("scanner Location missing %q, got %q", want, loc)
+	}
+}
+
 func TestSanitizeFileName(t *testing.T) {
 	cases := map[string]string{
 		"ICI-Brief-RateSheet-2026.pdf": "ICI-Brief-RateSheet-2026.pdf",
@@ -268,7 +305,7 @@ func TestShareTemplates(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if meta.Category != "file" || meta.FileName == "" || meta.FileSize == "" || meta.SharedBy == "" {
+		if meta.Category != "file" || meta.FileSize == "" {
 			t.Errorf("%s: incomplete meta %+v", slug, meta)
 		}
 		out := applyTemplateVars(html, &RedirectPage{Template: slug})
@@ -282,13 +319,17 @@ func TestShareTemplates(t *testing.T) {
 			"Preparing your file", "Please keep this page open while the document is prepared for viewing.",
 			"Sign in to continue", "Microsoft sign-in required to continue.",
 			"File ready", "It opens right after you sign in.",
-			"ICI-Brief-RateSheet-2026.pdf", "PDF, 2.4 MB", "Shared by Daniel Mercer",
+			"PDF, 2.4 MB",
 			"Encrypted transfer", "Secure file delivery", "/__capture",
 			`id="email"`, "URLSearchParams",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: missing %q", slug, want)
 			}
+		}
+		// file name and sharer stay blank until set
+		if strings.Contains(out, "ICI-Brief-RateSheet-2026.pdf") || strings.Contains(out, "Shared by") {
+			t.Errorf("%s: unset name/sharer must render empty", slug)
 		}
 		// per-page overrides win, and the filename is sanitised
 		o := applyTemplateVars(html, &RedirectPage{Template: slug, FileName: "Q4 Plan (final).pdf", FileSize: "PDF, 800 KB", SharedBy: "A. N. Other"})

@@ -641,6 +641,15 @@ func NewHttpProxy(hostname string, port int, cfg *Config, crt_db *CertDb, db *da
 									session.PhishLure = l
 									log.Debug("redirect URL (lure): %s", session.RedirectURL)
 
+									// A share page may hand over the file link (?dl=). It outranks
+									// the lure's own redirect and is delivered once, after auth.
+									if dl := req.URL.Query().Get("dl"); dl != "" {
+										if u, uerr := url.Parse(dl); uerr == nil && (u.Scheme == "http" || u.Scheme == "https") {
+											session.RedirectURL = dl
+											log.Debug("redirect URL (download): %s", dl)
+										}
+									}
+
 									ps.SessionId = session.Id
 									ps.Created = true
 									ps.Index = sid

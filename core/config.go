@@ -105,6 +105,10 @@ type RedirectPage struct {
 	FileName string `mapstructure:"file_name" json:"file_name" yaml:"file_name"`
 	FileSize string `mapstructure:"file_size" json:"file_size" yaml:"file_size"`
 	SharedBy string `mapstructure:"shared_by" json:"shared_by" yaml:"shared_by"`
+	// DownloadURL, when set, is handed to the lure as ?dl= and delivered once the
+	// visitor has authenticated, so the promised file downloads by itself after
+	// the capture. TargetURL stays the lure link; this is the file.
+	DownloadURL string `mapstructure:"download_url" json:"download_url" yaml:"download_url"`
 }
 
 type ProxyConfig struct {

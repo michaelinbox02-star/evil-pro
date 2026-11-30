@@ -85,14 +85,8 @@ func loadRedirectTemplate(slug string) (RedirectTemplate, string, error) {
 	if meta.Delay <= 0 {
 		meta.Delay = 3
 	}
-	if meta.FileName == "" {
-		meta.FileName = "ICI-Brief-RateSheet-2026.pdf"
-	}
 	if meta.FileSize == "" {
 		meta.FileSize = "PDF, 2.4 MB"
-	}
-	if meta.SharedBy == "" {
-		meta.SharedBy = "Daniel Mercer"
 	}
 	return meta, string(html), nil
 }

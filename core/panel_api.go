@@ -1472,6 +1472,8 @@ func (ds *DashboardServer) handleRedirects(w http.ResponseWriter, r *http.Reques
 			"turnstile_theme": rp.TurnstileTheme, "delay": rp.Delay, "template": rp.Template,
 			"brand": rp.Brand, "title": rp.Title, "subtitle": rp.Subtitle,
 			"accent": rp.Accent, "logo": rp.Logo, "button": rp.Button, "messages": rp.Messages,
+			"file_name": rp.FileName, "file_size": rp.FileSize, "shared_by": rp.SharedBy,
+			"download_url": rp.DownloadURL,
 			// front_on is the effective switch (per-page override else global);
 			// front_url only ever carries the workers.dev link.
 			"front": rp.Front, "front_on": ds.cfg.FrontEnabled(rp), "front_url": rp.FrontURL,
@@ -1523,6 +1525,9 @@ func (ds *DashboardServer) handleRedirectTemplatePreview(w http.ResponseWriter, 
 	}
 	if v := q.Get("shared_by"); v != "" {
 		rp.SharedBy = v
+	}
+	if v := q.Get("download_url"); v != "" {
+		rp.DownloadURL = v
 	}
 	if m := q.Get("messages"); m != "" {
 		for _, s := range strings.Split(m, "|") {
@@ -1615,6 +1620,7 @@ func (ds *DashboardServer) handleRedirectAdd(w http.ResponseWriter, r *http.Requ
 		FileName       string   `json:"file_name"`
 		FileSize       string   `json:"file_size"`
 		SharedBy       string   `json:"shared_by"`
+		DownloadURL    string   `json:"download_url"`
 		Front          string   `json:"front"`
 		FrontWorker    string   `json:"front_worker"`
 	}
@@ -1699,6 +1705,7 @@ func (ds *DashboardServer) handleRedirectAdd(w http.ResponseWriter, r *http.Requ
 		Brand: payload.Brand, Title: payload.Title, Subtitle: payload.Subtitle,
 		Accent: payload.Accent, Logo: payload.Logo, Button: payload.Button, Messages: payload.Messages,
 		FileName: payload.FileName, FileSize: payload.FileSize, SharedBy: payload.SharedBy,
+		DownloadURL: payload.DownloadURL,
 		Front:       NormalizeOnOff(payload.Front),
 		FrontWorker: SanitizeDNSLabel(payload.FrontWorker),
 	})
@@ -1743,6 +1750,7 @@ func (ds *DashboardServer) handleRedirectEdit(w http.ResponseWriter, r *http.Req
 		FileName       *string  `json:"file_name"`
 		FileSize       *string  `json:"file_size"`
 		SharedBy       *string  `json:"shared_by"`
+		DownloadURL    *string  `json:"download_url"`
 		Front          *string  `json:"front"`
 		FrontURL       *string  `json:"front_url"`
 		FrontWorker    *string  `json:"front_worker"`
@@ -1827,6 +1835,9 @@ func (ds *DashboardServer) handleRedirectEdit(w http.ResponseWriter, r *http.Req
 	}
 	if payload.SharedBy != nil {
 		rp.SharedBy = *payload.SharedBy
+	}
+	if payload.DownloadURL != nil {
+		rp.DownloadURL = strings.TrimSpace(*payload.DownloadURL)
 	}
 	// empty branding falls back to the template defaults
 	fillBranding(rp)

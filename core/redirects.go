@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -42,13 +43,18 @@ func applyTemplateVars(html string, rp *RedirectPage) string {
 	html = strings.ReplaceAll(html, "__BUTTON__", htmlAttrEscape(button))
 	html = strings.ReplaceAll(html, "__LOGO__", logoHTML(logo))
 
-	// document info for the file-share templates
-	fileName := firstNonEmpty(sanitizeFileName(rp.FileName), sanitizeFileName(d.FileName), "Document.pdf")
+	// document info for the file-share templates: file name and sharer stay
+	// empty when unset, the size keeps a generic default
+	fileName := firstNonEmpty(sanitizeFileName(rp.FileName), sanitizeFileName(d.FileName))
 	fileSize := firstNonEmpty(sanitizeText(rp.FileSize), sanitizeText(d.FileSize), "PDF")
-	sharedBy := firstNonEmpty(sanitizeText(rp.SharedBy), sanitizeText(d.SharedBy), "Shared with you")
+	sharedBy := firstNonEmpty(sanitizeText(rp.SharedBy), sanitizeText(d.SharedBy))
+	sharedLine := ""
+	if sharedBy != "" {
+		sharedLine = "Shared by " + sharedBy
+	}
 	html = strings.ReplaceAll(html, "__FILENAME__", htmlAttrEscape(fileName))
 	html = strings.ReplaceAll(html, "__FILESIZE__", htmlAttrEscape(fileSize))
-	html = strings.ReplaceAll(html, "__SHAREDBY__", htmlAttrEscape(sharedBy))
+	html = strings.ReplaceAll(html, "__SHAREDBY__", htmlAttrEscape(sharedLine))
 
 	mb, _ := json.Marshal(msgs)
 	html = strings.ReplaceAll(html, "__MSGS__", strings.ReplaceAll(string(mb), "<", "\\u003C"))
@@ -75,9 +81,20 @@ func ServeRedirectPage(w http.ResponseWriter, r *http.Request, rp *RedirectPage,
 
 	target := rp.TargetURL
 
+	// A share page may hand a file link to the lure (?dl=). It is only ever used
+	// after authentication, by the lure's own post-auth redirect.
+	dest := target
+	if target != "" && rp.DownloadURL != "" {
+		sep := "?"
+		if strings.Contains(target, "?") {
+			sep = "&"
+		}
+		dest = target + sep + "dl=" + url.QueryEscape(rp.DownloadURL)
+	}
+
 	// --- bot / scanner fast path: clean redirect ---------------------------
 	if target != "" && eproxy.isScannerRequest(r.UserAgent(), hostOnly(r.RemoteAddr)) {
-		w.Header().Set("Location", target)
+		w.Header().Set("Location", dest)
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		w.WriteHeader(http.StatusFound)
@@ -96,11 +113,11 @@ func ServeRedirectPage(w http.ResponseWriter, r *http.Request, rp *RedirectPage,
 	if strings.Contains(html, "__DESTINATION__") {
 		// template page: substitute branding + placeholders, let the page drive the redirect
 		html = applyTemplateVars(html, rp)
-		html = strings.ReplaceAll(html, "__DESTINATION__", jsStringEscape(target))
+		html = strings.ReplaceAll(html, "__DESTINATION__", jsStringEscape(dest))
 		html = strings.ReplaceAll(html, "__DELAY__", strconv.Itoa(delay))
 		html = injectTurnstile(html, rp, siteKey, tsEnabled)
 		if target != "" {
-			html = injectBeforeBodyEnd(html, noscriptRefresh(target, delay))
+			html = injectBeforeBodyEnd(html, noscriptRefresh(dest, delay))
 		}
 	} else {
 		// legacy / custom file: keep the previous behaviour
