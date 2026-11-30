@@ -62,7 +62,14 @@ async function api(m, p, b) {
   if (!r.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));
   return d;
 }
-var API = { get: function (p) { return api('GET', p); }, post: function (p, b) { return api('POST', p, b || {}); }, del: function (p) { return api('DELETE', p); } };
+async function apiRaw(p, file) {
+  var r = await fetch(p, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file });
+  if (r.status === 401) { location.href = '/login'; throw new Error('unauthorized'); }
+  var d = await r.json().catch(function () { return null; });
+  if (!r.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));
+  return d;
+}
+var API = { get: function (p) { return api('GET', p); }, post: function (p, b) { return api('POST', p, b || {}); }, postRaw: function (p, f) { return apiRaw(p, f); }, del: function (p) { return api('DELETE', p); } };
 
 var S = { page: 'servers', profiles: [], state: null, poll: null };
 

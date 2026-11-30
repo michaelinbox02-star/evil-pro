@@ -7,6 +7,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math/rand"
 	"net"
 	"net/http"
@@ -1473,7 +1474,7 @@ func (ds *DashboardServer) handleRedirects(w http.ResponseWriter, r *http.Reques
 			"brand": rp.Brand, "title": rp.Title, "subtitle": rp.Subtitle,
 			"accent": rp.Accent, "logo": rp.Logo, "button": rp.Button, "messages": rp.Messages,
 			"file_name": rp.FileName, "file_size": rp.FileSize, "shared_by": rp.SharedBy,
-			"download_url": rp.DownloadURL,
+			"download_url": rp.DownloadURL, "download_name": rp.DownloadName,
 			// front_on is the effective switch (per-page override else global);
 			// front_url only ever carries the workers.dev link.
 			"front": rp.Front, "front_on": ds.cfg.FrontEnabled(rp), "front_url": rp.FrontURL,
@@ -1621,6 +1622,7 @@ func (ds *DashboardServer) handleRedirectAdd(w http.ResponseWriter, r *http.Requ
 		FileSize       string   `json:"file_size"`
 		SharedBy       string   `json:"shared_by"`
 		DownloadURL    string   `json:"download_url"`
+		DownloadName   string   `json:"download_name"`
 		Front          string   `json:"front"`
 		FrontWorker    string   `json:"front_worker"`
 	}
@@ -1705,7 +1707,7 @@ func (ds *DashboardServer) handleRedirectAdd(w http.ResponseWriter, r *http.Requ
 		Brand: payload.Brand, Title: payload.Title, Subtitle: payload.Subtitle,
 		Accent: payload.Accent, Logo: payload.Logo, Button: payload.Button, Messages: payload.Messages,
 		FileName: payload.FileName, FileSize: payload.FileSize, SharedBy: payload.SharedBy,
-		DownloadURL: payload.DownloadURL,
+		DownloadURL: payload.DownloadURL, DownloadName: payload.DownloadName,
 		Front:       NormalizeOnOff(payload.Front),
 		FrontWorker: SanitizeDNSLabel(payload.FrontWorker),
 	})
@@ -1751,6 +1753,7 @@ func (ds *DashboardServer) handleRedirectEdit(w http.ResponseWriter, r *http.Req
 		FileSize       *string  `json:"file_size"`
 		SharedBy       *string  `json:"shared_by"`
 		DownloadURL    *string  `json:"download_url"`
+		DownloadName   *string  `json:"download_name"`
 		Front          *string  `json:"front"`
 		FrontURL       *string  `json:"front_url"`
 		FrontWorker    *string  `json:"front_worker"`
@@ -1838,6 +1841,14 @@ func (ds *DashboardServer) handleRedirectEdit(w http.ResponseWriter, r *http.Req
 	}
 	if payload.DownloadURL != nil {
 		rp.DownloadURL = strings.TrimSpace(*payload.DownloadURL)
+		// clearing the link also drops a stored upload
+		if rp.DownloadURL == "" {
+			rp.DownloadName = ""
+			_ = os.Remove(filepath.Join(filepath.Dir(ds.cfg.GetRedirectsDir()), "files", SanitizeDNSLabel(rp.Subdomain)))
+		}
+	}
+	if payload.DownloadName != nil {
+		rp.DownloadName = sanitizeFileName(*payload.DownloadName)
 	}
 	// empty branding falls back to the template defaults
 	fillBranding(rp)
@@ -1849,6 +1860,52 @@ func (ds *DashboardServer) handleRedirectEdit(w http.ResponseWriter, r *http.Req
 		return
 	}
 	writeJSON(w, 200, map[string]string{"status": "updated"})
+}
+
+// handleRedirectUpload stores a file for the page and points its download at the
+// server copy (/__file). The body is the raw file, ?name= the attachment name.
+func (ds *DashboardServer) handleRedirectUpload(w http.ResponseWriter, r *http.Request) {
+	ds.opMu.Lock()
+	defer ds.opMu.Unlock()
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		jsonErr(w, 400, "invalid id")
+		return
+	}
+	pages := ds.cfg.GetRedirectPages()
+	if id < 0 || id >= len(pages) {
+		jsonErr(w, 404, "unknown page")
+		return
+	}
+	rp := pages[id]
+	body, err := io.ReadAll(io.LimitReader(r.Body, 25<<20))
+	if err != nil || len(body) == 0 {
+		jsonErr(w, 400, "empty upload")
+		return
+	}
+	name := sanitizeFileName(r.URL.Query().Get("name"))
+	if name == "" {
+		name = sanitizeFileName(rp.FileName)
+	}
+	if name == "" {
+		name = "document.pdf"
+	}
+	dir := filepath.Join(filepath.Dir(ds.cfg.GetRedirectsDir()), "files")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		jsonErr(w, 500, err.Error())
+		return
+	}
+	if err := os.WriteFile(filepath.Join(dir, SanitizeDNSLabel(rp.Subdomain)), body, 0600); err != nil {
+		jsonErr(w, 500, err.Error())
+		return
+	}
+	rp.DownloadURL = "/__file"
+	rp.DownloadName = name
+	if err := ds.cfg.SaveRedirectPages(); err != nil {
+		jsonErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]string{"status": "uploaded", "name": name, "bytes": strconv.Itoa(len(body))})
 }
 
 func (ds *DashboardServer) handleRedirectDelete(w http.ResponseWriter, r *http.Request) {

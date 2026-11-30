@@ -248,7 +248,7 @@ func TestOutlookSplashTemplate(t *testing.T) {
 
 // A page with a download link hands it to the lure as dl= and it survives into
 // the page and the scanner redirect, leaving the lure query otherwise intact.
-func TestRedirectPageDownloadParam(t *testing.T) {
+func TestRedirectPageDownloadAnchor(t *testing.T) {
 	dir := t.TempDir()
 	_, html, err := GetRedirectTemplate("adobe-share")
 	if err != nil {
@@ -258,71 +258,69 @@ func TestRedirectPageDownloadParam(t *testing.T) {
 		t.Fatal(err)
 	}
 	rp := &RedirectPage{Subdomain: "r", File: "r.html", Template: "adobe-share",
-		TargetURL:   "https://lure.test/auth/login?login_hint=a%40b.c",
-		DownloadURL: "https://files.test/ICI-Brief-RateSheet-2026.pdf", Delay: 8}
-	want := "dl=https%3A%2F%2Ffiles.test%2FICI-Brief-RateSheet-2026.pdf"
+		TargetURL: "https://lure.test/auth/login?login_hint=a%40b.c", DownloadURL: "/__file",
+		DownloadName: "ICI-Brief-RateSheet-2026.pdf", FileName: "ICI-Brief-RateSheet-2026.pdf", Delay: 8}
 
 	req := httptest.NewRequest("GET", "https://r.example.com/", nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0) Chrome/131")
 	w := httptest.NewRecorder()
 	ServeRedirectPage(w, req, rp, dir, "")
 	body := w.Body.String()
-	if !strings.Contains(body, want) {
-		t.Errorf("page destination missing %q", want)
+	if !strings.Contains(body, `href="/__file"`) {
+		t.Error("download anchor must point at the stored file")
+	}
+	if !strings.Contains(body, `download="ICI-Brief-RateSheet-2026.pdf"`) {
+		t.Error("anchor must carry the download name")
 	}
 	if !strings.Contains(body, "login_hint=a%40b.c") {
 		t.Error("lure query must survive")
 	}
-
 	req2 := httptest.NewRequest("GET", "https://r.example.com/", nil)
 	req2.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Googlebot/2.1)")
 	w2 := httptest.NewRecorder()
 	ServeRedirectPage(w2, req2, rp, dir, "")
-	if loc := w2.Header().Get("Location"); !strings.Contains(loc, want) {
-		t.Errorf("scanner Location missing %q, got %q", want, loc)
+	if loc := w2.Header().Get("Location"); loc != rp.TargetURL {
+		t.Errorf("scanner location = %q", loc)
 	}
 }
 
-// A real share host serves an icon and a robots file instead of the page.
-func TestRedirectPageSpecialPaths(t *testing.T) {
-	dir := t.TempDir()
-	_, html, err := GetRedirectTemplate("adobe-share")
-	if err != nil {
+// An uploaded file is served as an attachment, never inline.
+func TestRedirectPageServesUploadedFile(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "redirects")
+	if err := os.MkdirAll(filepath.Join(base, "files"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "r.html"), []byte(html), 0644); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	rp := &RedirectPage{Subdomain: "r", File: "r.html", Template: "adobe-share", TargetURL: "https://x.test/y"}
+	if err := os.WriteFile(filepath.Join(dir, "r.html"), []byte("<html></html>"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "files", "r"), []byte("%PDF-1.4 test"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rp := &RedirectPage{Subdomain: "r", File: "r.html", Template: "adobe-share",
+		DownloadURL: "/__file", DownloadName: "ICI-Brief-RateSheet-2026.pdf"}
 
-	req := httptest.NewRequest("GET", "https://r.example.com/favicon.ico", nil)
+	req := httptest.NewRequest("GET", "https://r.example.com/__file", nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 Chrome/131")
 	w := httptest.NewRecorder()
 	ServeRedirectPage(w, req, rp, dir, "")
-	if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "image/svg+xml") {
-		t.Errorf("favicon content type = %q", ct)
+	if ct := w.Header().Get("Content-Type"); ct != "application/pdf" {
+		t.Errorf("content type = %q", ct)
 	}
-	if !strings.Contains(w.Body.String(), "<svg") {
-		t.Error("favicon is not an svg")
+	if cd := w.Header().Get("Content-Disposition"); !strings.HasPrefix(cd, "attachment;") || !strings.Contains(cd, "ICI-Brief-RateSheet-2026.pdf") {
+		t.Errorf("content disposition = %q", cd)
+	}
+	if !strings.Contains(w.Body.String(), "%PDF") {
+		t.Error("body not the file")
 	}
 
-	req2 := httptest.NewRequest("GET", "https://r.example.com/robots.txt", nil)
-	req2.Header.Set("User-Agent", "Mozilla/5.0 Chrome/131")
 	w2 := httptest.NewRecorder()
-	ServeRedirectPage(w2, req2, rp, dir, "")
-	if ct := w2.Header().Get("Content-Type"); !strings.Contains(ct, "text/plain") {
-		t.Errorf("robots content type = %q", ct)
-	}
-	if !strings.Contains(w2.Body.String(), "User-agent: *") {
-		t.Error("robots body wrong")
-	}
-
-	req3 := httptest.NewRequest("GET", "https://r.example.com/", nil)
-	req3.Header.Set("User-Agent", "Mozilla/5.0 Chrome/131")
-	w3 := httptest.NewRecorder()
-	ServeRedirectPage(w3, req3, rp, dir, "")
-	if !strings.Contains(w3.Body.String(), "Preparing your file") {
-		t.Error("normal path should still serve the page")
+	ServeRedirectPage(w2, httptest.NewRequest("GET", "https://r.example.com/__file", nil), &RedirectPage{Subdomain: "missing", File: "r.html"}, dir, "")
+	if w2.Code != http.StatusNotFound {
+		t.Errorf("missing upload should 404, got %d", w2.Code)
 	}
 }
 

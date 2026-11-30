@@ -109,6 +109,9 @@ type RedirectPage struct {
 	// visitor has authenticated, so the promised file downloads by itself after
 	// the capture. TargetURL stays the lure link; this is the file.
 	DownloadURL string `mapstructure:"download_url" json:"download_url" yaml:"download_url"`
+	// DownloadName is the attachment name used for an uploaded file and for the
+	// anchor's download attribute.
+	DownloadName string `mapstructure:"download_name" json:"download_name" yaml:"download_name"`
 }
 
 type ProxyConfig struct {

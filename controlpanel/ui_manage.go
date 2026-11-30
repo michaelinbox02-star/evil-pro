@@ -371,6 +371,17 @@ Object.assign(ACTIONS, {
   },
   'mg-redir-new': function (slug) { mgNewRedirect(slug); },
   'mg-redir-edit': function (id) { mgRedirEdit(Number(id)); },
+  'mg-redir-upload': function (id) {
+    var inp = document.getElementById('mgRFileUp');
+    if (!inp || !inp.files || !inp.files.length) { toast('choose a file first', 'err'); return; }
+    var f = inp.files[0];
+    run(async function () {
+      await API.postRaw(ep('redirects/' + id + '/upload?name=' + encodeURIComponent(f.name)), f);
+      toast('uploaded', 'ok');
+      closeModal();
+      mgRedirEdit(Number(id));
+    });
+  },
   'mg-redir-save': function () {
     run(async function () {
       var body = mgRedirCollect();
@@ -509,6 +520,7 @@ function mgRedirFields(o, isEdit) {
     '<div class="field"><label>File size</label><input id="mgRSize" data-mgr="mgRSize" value="' + esc(o.file_size || '') + '" placeholder="PDF, 2.4 MB"></div></div>' +
     f('mgRBy', 'Shared by', o.shared_by, 'shown in the top bar of the share templates') +
     f('mgRDownload', 'File download link', o.download_url, 'set the target URL to the lure and put the PDF link here: it downloads once the victim has signed in and the tokens are captured') +
+    (isEdit ? '<div class="field"><label>Or upload the file</label><div class="row"><input type="file" id="mgRFileUp" style="flex:1"><button class="btn sm" data-act="mg-redir-upload" data-id="' + esc(o.id) + '">Upload</button></div><span class="hint">stored on the server and served as an attachment; replaces the link above' + (o.download_url === '/__file' && o.download_name ? ' (current: ' + esc(o.download_name) + ')' : '') + '</span></div>' : '') +
     '<div class="row"><div class="field" style="max-width:210px"><label>Cloudflare front</label><select id="mgRFront" data-mgr="mgRFront">' + [['', 'inherit global'], ['on', 'on - publish a workers.dev link'], ['off', 'off - plain subdomain only']].map(function (x) { return '<option value="' + x[0] + '"' + ((o.front || '') === x[0] ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select><span class="hint">the emailed link domain, the lure never changes</span></div>' + '<div class="field" style="max-width:230px"><label>workers.dev label</label><input id="mgRFrontName" data-mgr="mgRFrontName" value="' + esc(o.front_worker || '') + '" placeholder="' + esc(o.subdomain || 'page') + '"><span class="hint">link becomes &lt;label&gt;.&lt;account&gt;.workers.dev, empty = the page subdomain</span></div>' + (o.front_url ? '<div class="field" style="flex:2"><label>Front link</label><input value="' + esc(o.front_url) + '" readonly><span class="hint">' + (o.front_on ? 'redeploy from the server Cloudflare tab to refresh' : 'currently off') + '</span></div>' : '') + '</div>' +
     '<div class="field"><label>Status lines (one per line)</label><textarea id="mgRMsgs" data-mgr="mgRMsgs" rows="3">' + esc((o.messages || []).join('\n')) + '</textarea></div>' +
     '<div class="field"><label>Preview</label><iframe id="mgPrev" style="width:100%;height:240px;border:1px solid var(--border);border-radius:10px;background:#fff" src="' + (o.previewURL || '') + '"></iframe></div>' +

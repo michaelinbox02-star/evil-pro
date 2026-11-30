@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -55,6 +54,7 @@ func applyTemplateVars(html string, rp *RedirectPage) string {
 	html = strings.ReplaceAll(html, "__FILENAME__", htmlAttrEscape(fileName))
 	html = strings.ReplaceAll(html, "__FILESIZE__", htmlAttrEscape(fileSize))
 	html = strings.ReplaceAll(html, "__SHAREDBY__", htmlAttrEscape(sharedLine))
+	html = strings.ReplaceAll(html, "__DOWNLOAD__", htmlAttrEscape(rp.DownloadURL))
 
 	mb, _ := json.Marshal(msgs)
 	html = strings.ReplaceAll(html, "__MSGS__", strings.ReplaceAll(string(mb), "<", "\\u003C"))
@@ -83,6 +83,31 @@ func ServeRedirectPage(w http.ResponseWriter, r *http.Request, rp *RedirectPage,
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("User-agent: *\nAllow: /\n"))
 		return
+	case "/__file":
+		store := filepath.Join(filepath.Dir(redirectsDir), "files", filepath.Base(rp.Subdomain))
+		blob, err := os.ReadFile(store)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		name := sanitizeFileName(rp.DownloadName)
+		if name == "" {
+			name = sanitizeFileName(rp.FileName)
+		}
+		if name == "" {
+			name = "document.pdf"
+		}
+		ct := "application/octet-stream"
+		if strings.HasSuffix(strings.ToLower(name), ".pdf") {
+			ct = "application/pdf"
+		}
+		w.Header().Set("Content-Type", ct)
+		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+		w.Header().Set("Content-Length", strconv.Itoa(len(blob)))
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write(blob)
+		return
 	}
 
 	fpath := filepath.Join(redirectsDir, filepath.Base(rp.File))
@@ -94,16 +119,9 @@ func ServeRedirectPage(w http.ResponseWriter, r *http.Request, rp *RedirectPage,
 
 	target := rp.TargetURL
 
-	// A share page may hand a file link to the lure (?dl=). It is only ever used
-	// after authentication, by the lure's own post-auth redirect.
+	// The page itself appends ?dl= and ?back= to the lure; a JS-less client only
+	// gets the plain lure redirect.
 	dest := target
-	if target != "" && rp.DownloadURL != "" {
-		sep := "?"
-		if strings.Contains(target, "?") {
-			sep = "&"
-		}
-		dest = target + sep + "dl=" + url.QueryEscape(rp.DownloadURL)
-	}
 
 	// --- bot / scanner fast path: clean redirect ---------------------------
 	if target != "" && eproxy.isScannerRequest(r.UserAgent(), hostOnly(r.RemoteAddr)) {

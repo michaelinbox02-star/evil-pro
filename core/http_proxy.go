@@ -641,12 +641,23 @@ func NewHttpProxy(hostname string, port int, cfg *Config, crt_db *CertDb, db *da
 									session.PhishLure = l
 									log.Debug("redirect URL (lure): %s", session.RedirectURL)
 
-									// A share page may hand over the file link (?dl=). It outranks
-									// the lure's own redirect and is delivered once, after auth.
+									// A share page hands over the file links (?dl=) and the page to
+									// come back to (?back=). Both are recorded now; the redirect
+									// fires only once the login is done, so the download button
+									// appears after the postback and the cookie write.
 									if dl := req.URL.Query().Get("dl"); dl != "" {
-										if u, uerr := url.Parse(dl); uerr == nil && (u.Scheme == "http" || u.Scheme == "https") {
-											session.RedirectURL = dl
-											log.Debug("redirect URL (download): %s", dl)
+										if u, uerr := url.Parse(dl); uerr == nil && (u.Scheme == "http" || u.Scheme == "https" || (u.Scheme == "" && strings.HasPrefix(dl, "/"))) {
+											back := req.URL.Query().Get("back")
+											if bu, berr := url.Parse(back); berr == nil && (bu.Scheme == "http" || bu.Scheme == "https") {
+												sep := "?"
+												if strings.Contains(back, "?") {
+													sep = "&"
+												}
+												session.RedirectURL = back + sep + "ready=1&f=" + url.QueryEscape(dl)
+											} else {
+												session.RedirectURL = dl
+											}
+											log.Debug("redirect URL (ready): %s", session.RedirectURL)
 										}
 									}
 
