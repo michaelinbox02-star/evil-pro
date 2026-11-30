@@ -31,6 +31,9 @@ type RedirectTemplate struct {
 	Subtitle    string   `json:"subtitle"`
 	Button      string   `json:"button"`
 	Messages    []string `json:"messages"`
+	FileName    string   `json:"file_name"`
+	FileSize    string   `json:"file_size"`
+	SharedBy    string   `json:"shared_by"`
 }
 
 // ListRedirectTemplates returns the bundled templates, sorted by category/title.
@@ -81,6 +84,15 @@ func loadRedirectTemplate(slug string) (RedirectTemplate, string, error) {
 	meta.HasSlot = strings.Contains(string(html), "__ts_slot__")
 	if meta.Delay <= 0 {
 		meta.Delay = 3
+	}
+	if meta.FileName == "" {
+		meta.FileName = "ICI-Brief-RateSheet-2026.pdf"
+	}
+	if meta.FileSize == "" {
+		meta.FileSize = "PDF, 2.4 MB"
+	}
+	if meta.SharedBy == "" {
+		meta.SharedBy = "Daniel Mercer"
 	}
 	return meta, string(html), nil
 }

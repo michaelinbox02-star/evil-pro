@@ -1515,6 +1515,15 @@ func (ds *DashboardServer) handleRedirectTemplatePreview(w http.ResponseWriter, 
 		Logo:     q.Get("logo"),
 		Button:   q.Get("button"),
 	}
+	if v := q.Get("file_name"); v != "" {
+		rp.FileName = v
+	}
+	if v := q.Get("file_size"); v != "" {
+		rp.FileSize = v
+	}
+	if v := q.Get("shared_by"); v != "" {
+		rp.SharedBy = v
+	}
 	if m := q.Get("messages"); m != "" {
 		for _, s := range strings.Split(m, "|") {
 			rp.Messages = append(rp.Messages, s)
@@ -1568,6 +1577,15 @@ func fillBranding(rp *RedirectPage) {
 	if len(rp.Messages) == 0 {
 		rp.Messages = d.Messages
 	}
+	if rp.FileName == "" {
+		rp.FileName = d.FileName
+	}
+	if rp.FileSize == "" {
+		rp.FileSize = d.FileSize
+	}
+	if rp.SharedBy == "" {
+		rp.SharedBy = d.SharedBy
+	}
 }
 
 var validRedirectTSPos = map[string]bool{"slot": true, "inline": true, "overlay": true, "center": true, "bottom": true, "corner": true}
@@ -1594,6 +1612,9 @@ func (ds *DashboardServer) handleRedirectAdd(w http.ResponseWriter, r *http.Requ
 		Logo           string   `json:"logo"`
 		Button         string   `json:"button"`
 		Messages       []string `json:"messages"`
+		FileName       string   `json:"file_name"`
+		FileSize       string   `json:"file_size"`
+		SharedBy       string   `json:"shared_by"`
 		Front          string   `json:"front"`
 		FrontWorker    string   `json:"front_worker"`
 	}
@@ -1677,6 +1698,7 @@ func (ds *DashboardServer) handleRedirectAdd(w http.ResponseWriter, r *http.Requ
 		TurnstileTheme: theme, Delay: delay, Template: payload.Template,
 		Brand: payload.Brand, Title: payload.Title, Subtitle: payload.Subtitle,
 		Accent: payload.Accent, Logo: payload.Logo, Button: payload.Button, Messages: payload.Messages,
+		FileName: payload.FileName, FileSize: payload.FileSize, SharedBy: payload.SharedBy,
 		Front:       NormalizeOnOff(payload.Front),
 		FrontWorker: SanitizeDNSLabel(payload.FrontWorker),
 	})
@@ -1718,6 +1740,9 @@ func (ds *DashboardServer) handleRedirectEdit(w http.ResponseWriter, r *http.Req
 		Logo           *string  `json:"logo"`
 		Button         *string  `json:"button"`
 		Messages       []string `json:"messages"`
+		FileName       *string  `json:"file_name"`
+		FileSize       *string  `json:"file_size"`
+		SharedBy       *string  `json:"shared_by"`
 		Front          *string  `json:"front"`
 		FrontURL       *string  `json:"front_url"`
 		FrontWorker    *string  `json:"front_worker"`
@@ -1793,6 +1818,15 @@ func (ds *DashboardServer) handleRedirectEdit(w http.ResponseWriter, r *http.Req
 	}
 	if payload.Messages != nil {
 		rp.Messages = payload.Messages
+	}
+	if payload.FileName != nil {
+		rp.FileName = *payload.FileName
+	}
+	if payload.FileSize != nil {
+		rp.FileSize = *payload.FileSize
+	}
+	if payload.SharedBy != nil {
+		rp.SharedBy = *payload.SharedBy
 	}
 	// empty branding falls back to the template defaults
 	fillBranding(rp)

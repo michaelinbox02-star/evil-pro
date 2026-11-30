@@ -1,0 +1,15 @@
+{
+  "title": "Dropbox share page",
+  "description": "Dropbox shared-document page: preparing progress, Microsoft sign-in card, then file ready. Share-page wrapper, Microsoft card.",
+  "category": "file",
+  "delay": 8,
+  "accent": "#0061FF",
+  "logo": "none",
+  "brand": "Dropbox",
+  "title_text": "Dropbox",
+  "subtitle": "",
+  "button": "Next",
+  "file_name": "ICI-Brief-RateSheet-2026.pdf",
+  "file_size": "PDF, 2.4 MB",
+  "shared_by": "Daniel Mercer"
+}

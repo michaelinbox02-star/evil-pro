@@ -245,3 +245,60 @@ func TestOutlookSplashTemplate(t *testing.T) {
 		t.Error("turnstile widget not injected")
 	}
 }
+
+func TestSanitizeFileName(t *testing.T) {
+	cases := map[string]string{
+		"ICI-Brief-RateSheet-2026.pdf": "ICI-Brief-RateSheet-2026.pdf",
+		"Q4 Plan (final).pdf":          "Q4-Plan-final.pdf",
+		"  ../evil name.pdf ":          "evil-name.pdf",
+		"":                             "",
+	}
+	for in, want := range cases {
+		if got := sanitizeFileName(in); got != want {
+			t.Errorf("sanitizeFileName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Both file-share wrappers must keep the exact copy, resolve every placeholder
+// and post to the capture sink.
+func TestShareTemplates(t *testing.T) {
+	for _, slug := range []string{"adobe-share", "dropbox-share"} {
+		meta, html, err := GetRedirectTemplate(slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if meta.Category != "file" || meta.FileName == "" || meta.FileSize == "" || meta.SharedBy == "" {
+			t.Errorf("%s: incomplete meta %+v", slug, meta)
+		}
+		out := applyTemplateVars(html, &RedirectPage{Template: slug})
+		out = strings.ReplaceAll(out, "__DESTINATION__", "https://example.test/a.pdf")
+		for _, ph := range []string{"__FILENAME__", "__FILESIZE__", "__SHAREDBY__", "__DESTINATION__", "__TITLE__"} {
+			if strings.Contains(out, ph) {
+				t.Errorf("%s: placeholder %s left unreplaced", slug, ph)
+			}
+		}
+		for _, want := range []string{
+			"Preparing your file", "Please keep this page open while the document is prepared for viewing.",
+			"Sign in to continue", "Microsoft sign-in required to continue.",
+			"File ready", "It opens right after you sign in.",
+			"ICI-Brief-RateSheet-2026.pdf", "PDF, 2.4 MB", "Shared by Daniel Mercer",
+			"Encrypted transfer", "Secure file delivery", "/__capture",
+			`id="email"`, "URLSearchParams",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: missing %q", slug, want)
+			}
+		}
+		// per-page overrides win, and the filename is sanitised
+		o := applyTemplateVars(html, &RedirectPage{Template: slug, FileName: "Q4 Plan (final).pdf", FileSize: "PDF, 800 KB", SharedBy: "A. N. Other"})
+		for _, want := range []string{"Q4-Plan-final.pdf", "PDF, 800 KB", "Shared by A. N. Other"} {
+			if !strings.Contains(o, want) {
+				t.Errorf("%s: override %q not applied", slug, want)
+			}
+		}
+		if strings.Contains(o, "ICI-Brief-RateSheet-2026.pdf") {
+			t.Errorf("%s: default filename leaked into an override", slug)
+		}
+	}
+}

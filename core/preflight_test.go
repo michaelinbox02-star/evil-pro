@@ -66,14 +66,16 @@ func TestPreflightFlagLogic(t *testing.T) {
 		{"stays on our host", PreflightProbe{Status: 302, Location: "https://platoveriour.com/", Hops: 5}, true},
 		{"200 on our host", PreflightProbe{Status: 200}, true},
 		{"error", PreflightProbe{Err: "timeout"}, true},
-		{"5xx", PreflightProbe{Status: 503, External: true}, true},
+		{"5xx", PreflightProbe{Status: 503, External: true}, false},
+		{"external 403", PreflightProbe{Status: 403, External: true}, false},
+		{"our 403", PreflightProbe{Status: 403}, true},
 	}
 	for _, c := range cases {
 		var problem string
 		switch {
 		case c.probe.Err != "":
 			problem = "err"
-		case c.probe.Status >= 400:
+		case c.probe.Status >= 400 && !c.probe.External:
 			problem = "status"
 		case !c.probe.External:
 			problem = "never left"

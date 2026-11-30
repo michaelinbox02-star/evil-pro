@@ -165,7 +165,9 @@ func (p *HttpProxy) Preflight() PreflightReport {
 		switch {
 		case chk.Scanner.Err != "":
 			chk.Problem = "scanner probe failed: " + chk.Scanner.Err
-		case chk.Scanner.Status >= 400:
+		case chk.Scanner.Status >= 400 && !chk.Scanner.External:
+			// an error *after* leaving our domain is the destination's business;
+			// all we promise is that the crawler gets off our host
 			chk.Problem = "scanner got " + strconv.Itoa(chk.Scanner.Status)
 		case !chk.Scanner.External:
 			chk.Problem = "scanner never left our domain - the crawler evaluates our phish"

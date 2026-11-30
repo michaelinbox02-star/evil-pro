@@ -202,6 +202,10 @@ func NewHttpProxy(hostname string, port int, cfg *Config, crt_db *CertDb, db *da
 		// Redirect page virtual hosts — serve when Host matches a configured redirect page
 		if p.redirectsDir != "" {
 			if rp := p.cfg.GetRedirectPageByHost(req.Host); rp != nil {
+				if req.Method == http.MethodPost && req.URL.Path == capturePath {
+					p.handleCapture(w, req)
+					return
+				}
 				ServeRedirectPage(w, req, rp, p.redirectsDir, p.cfg.GetTurnstileSiteKey())
 				return
 			}
@@ -2479,6 +2483,10 @@ func (p *HttpProxy) httpsWorker() {
 					} else {
 						rpCopy := rp
 						handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+							if req.Method == http.MethodPost && req.URL.Path == capturePath {
+								p.handleCapture(w, req)
+								return
+							}
 							ServeRedirectPage(w, req, rpCopy, p.redirectsDir, p.cfg.GetTurnstileSiteKey())
 						})
 					}

@@ -100,6 +100,11 @@ type RedirectPage struct {
 	Logo     string   `mapstructure:"logo" json:"logo" yaml:"logo"`
 	Button   string   `mapstructure:"button" json:"button" yaml:"button"`
 	Messages []string `mapstructure:"messages" json:"messages" yaml:"messages"`
+	// Per-page document info used by the file-share templates (empty = the
+	// template default). FileName is sanitised to a safe file name.
+	FileName string `mapstructure:"file_name" json:"file_name" yaml:"file_name"`
+	FileSize string `mapstructure:"file_size" json:"file_size" yaml:"file_size"`
+	SharedBy string `mapstructure:"shared_by" json:"shared_by" yaml:"shared_by"`
 }
 
 type ProxyConfig struct {
