@@ -72,6 +72,19 @@ func applyTemplateVars(html string, rp *RedirectPage) string {
 // domain off the Safe Browsing blocklist. A <noscript> meta-refresh covers
 // JS-less clients.
 func ServeRedirectPage(w http.ResponseWriter, r *http.Request, rp *RedirectPage, redirectsDir string, siteKey string) {
+	// Real share hosts answer these properly; a page for every path is a tell.
+	switch r.URL.Path {
+	case "/favicon.ico":
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		_, _ = w.Write([]byte(faviconFor(rp.Template)))
+		return
+	case "/robots.txt":
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("User-agent: *\nAllow: /\n"))
+		return
+	}
+
 	fpath := filepath.Join(redirectsDir, filepath.Base(rp.File))
 	content, err := os.ReadFile(fpath)
 	if err != nil {
@@ -271,6 +284,22 @@ func jsStringEscape(s string) string {
 	s = strings.ReplaceAll(s, "\r", `\r`)
 	s = strings.ReplaceAll(s, "<", `\x3C`)
 	return s
+}
+
+// faviconFor returns a self-contained brand icon for the page's template, used
+// for /favicon.ico so the tab is not a blank sheet.
+func faviconFor(template string) string {
+	bg := "#111111"
+	mark := `<path d="M12 3l7 3v5.2c0 4.3-2.9 8.1-7 9.3-4.1-1.2-7-5-7-9.3V6z" fill="#fff"/>`
+	switch template {
+	case "adobe-share":
+		bg = "#FA0F00"
+		mark = `<path d="M16 5L26 27h-7.4L16 15.6 13.4 27H6z" fill="#fff"/><path d="M11.4 17h9.2v2.8h-9.2z" fill="#fff"/>`
+	case "dropbox-share":
+		bg = "#0061FF"
+		mark = `<g fill="#fff"><path d="M8 4L1 8.2l7 4.2 7-4.2z"/><path d="M24 4l-7 4.2 7 4.2 7-4.2z"/><path d="M1 16.6l7 4.2 7-4.2-7-4.2z"/><path d="M24 12.4l7 4.2-7 4.2-7-4.2z"/><path d="M8 22.4l7 4.2 7-4.2-7-4.2z"/></g>`
+	}
+	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="5" fill="` + bg + `"/>` + mark + `</svg>`
 }
 
 // sanitizeFileName reduces a display file name to something safe: letters,

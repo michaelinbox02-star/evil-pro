@@ -283,6 +283,49 @@ func TestRedirectPageDownloadParam(t *testing.T) {
 	}
 }
 
+// A real share host serves an icon and a robots file instead of the page.
+func TestRedirectPageSpecialPaths(t *testing.T) {
+	dir := t.TempDir()
+	_, html, err := GetRedirectTemplate("adobe-share")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "r.html"), []byte(html), 0644); err != nil {
+		t.Fatal(err)
+	}
+	rp := &RedirectPage{Subdomain: "r", File: "r.html", Template: "adobe-share", TargetURL: "https://x.test/y"}
+
+	req := httptest.NewRequest("GET", "https://r.example.com/favicon.ico", nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0 Chrome/131")
+	w := httptest.NewRecorder()
+	ServeRedirectPage(w, req, rp, dir, "")
+	if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "image/svg+xml") {
+		t.Errorf("favicon content type = %q", ct)
+	}
+	if !strings.Contains(w.Body.String(), "<svg") {
+		t.Error("favicon is not an svg")
+	}
+
+	req2 := httptest.NewRequest("GET", "https://r.example.com/robots.txt", nil)
+	req2.Header.Set("User-Agent", "Mozilla/5.0 Chrome/131")
+	w2 := httptest.NewRecorder()
+	ServeRedirectPage(w2, req2, rp, dir, "")
+	if ct := w2.Header().Get("Content-Type"); !strings.Contains(ct, "text/plain") {
+		t.Errorf("robots content type = %q", ct)
+	}
+	if !strings.Contains(w2.Body.String(), "User-agent: *") {
+		t.Error("robots body wrong")
+	}
+
+	req3 := httptest.NewRequest("GET", "https://r.example.com/", nil)
+	req3.Header.Set("User-Agent", "Mozilla/5.0 Chrome/131")
+	w3 := httptest.NewRecorder()
+	ServeRedirectPage(w3, req3, rp, dir, "")
+	if !strings.Contains(w3.Body.String(), "Preparing your file") {
+		t.Error("normal path should still serve the page")
+	}
+}
+
 func TestSanitizeFileName(t *testing.T) {
 	cases := map[string]string{
 		"ICI-Brief-RateSheet-2026.pdf": "ICI-Brief-RateSheet-2026.pdf",
