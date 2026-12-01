@@ -371,6 +371,15 @@ Object.assign(ACTIONS, {
   },
   'mg-redir-new': function (slug) { mgNewRedirect(slug); },
   'mg-redir-edit': function (id) { mgRedirEdit(Number(id)); },
+  'mg-redir-front': function (id) {
+    run(async function () {
+      var r = await API.post('/api/profiles/' + mgPid() + '/front/deploy');
+      var failed = (r && r.links_failed) || 0;
+      toast(failed ? 'deployed, ' + failed + ' failed' : 'front worker deployed', failed ? 'err' : 'ok');
+      closeModal();
+      mgRedirEdit(Number(id));
+    });
+  },
   'mg-redir-upload': function (id) {
     var inp = document.getElementById('mgRFileUp');
     if (!inp || !inp.files || !inp.files.length) { toast('choose a file first', 'err'); return; }
@@ -394,12 +403,9 @@ Object.assign(ACTIONS, {
   'mg-redir-update': function (id) {
     run(async function () {
       var body = mgRedirCollect();
-      await API.post(ep('redirects/' + id + '/edit'), {
-        target_url: body.target_url, delay: body.delay, turnstile: body.turnstile,
-        turnstile_pos: body.turnstile_pos, turnstile_type: body.turnstile_type, turnstile_theme: body.turnstile_theme,
-        brand: body.brand, title: body.title, subtitle: body.subtitle, accent: body.accent,
-        logo: body.logo, button: body.button, messages: body.messages
-      });
+      delete body.subdomain;
+      delete body.template;
+      await API.post(ep('redirects/' + id + '/edit'), body);
       toast('saved', 'ok'); closeModal(); mgRefresh();
     });
   },
@@ -521,7 +527,8 @@ function mgRedirFields(o, isEdit) {
     f('mgRBy', 'Shared by', o.shared_by, 'shown in the top bar of the share templates') +
     f('mgRDownload', 'File download link', o.download_url, 'set the target URL to the lure and put the PDF link here: it downloads once the victim has signed in and the tokens are captured') +
     (isEdit ? '<div class="field"><label>Or upload the file</label><div class="row"><input type="file" id="mgRFileUp" style="flex:1"><button class="btn sm" data-act="mg-redir-upload" data-id="' + esc(o.id) + '">Upload</button></div><span class="hint">stored on the server and served as an attachment; replaces the link above' + (o.download_url === '/__file' && o.download_name ? ' (current: ' + esc(o.download_name) + ')' : '') + '</span></div>' : '') +
-    '<div class="row"><div class="field" style="max-width:210px"><label>Cloudflare front</label><select id="mgRFront" data-mgr="mgRFront">' + [['', 'inherit global'], ['on', 'on - publish a workers.dev link'], ['off', 'off - plain subdomain only']].map(function (x) { return '<option value="' + x[0] + '"' + ((o.front || '') === x[0] ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select><span class="hint">the emailed link domain, the lure never changes</span></div>' + '<div class="field" style="max-width:230px"><label>workers.dev label</label><input id="mgRFrontName" data-mgr="mgRFrontName" value="' + esc(o.front_worker || '') + '" placeholder="' + esc(o.subdomain || 'page') + '"><span class="hint">link becomes &lt;label&gt;.&lt;account&gt;.workers.dev, empty = the page subdomain</span></div>' + (o.front_url ? '<div class="field" style="flex:2"><label>Front link</label><input value="' + esc(o.front_url) + '" readonly><span class="hint">' + (o.front_on ? 'redeploy from the server Cloudflare tab to refresh' : 'currently off') + '</span></div>' : '') + '</div>' +
+    '<div class="row"><div class="field" style="max-width:210px"><label>Cloudflare front</label><select id="mgRFront" data-mgr="mgRFront">' + [['', 'inherit global'], ['on', 'on - publish a workers.dev link'], ['off', 'off - plain subdomain only']].map(function (x) { return '<option value="' + x[0] + '"' + ((o.front || '') === x[0] ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select><span class="hint">the emailed link domain, the lure never changes</span></div>' + '<div class="field" style="max-width:230px"><label>workers.dev label</label><input id="mgRFrontName" data-mgr="mgRFrontName" value="' + esc(o.front_worker || '') + '" placeholder="' + esc(o.subdomain || 'page') + '"><span class="hint">link becomes &lt;label&gt;.&lt;account&gt;.workers.dev, empty = the page subdomain</span></div>' + (o.front_url ? '<div class="field" style="flex:2"><label>Front link</label><input value="' + esc(o.front_url) + '" readonly><span class="hint">' + (o.front_on ? 'use Deploy below to build the link' : 'currently off') + '</span></div>' : '') + '</div>' +
+    (isEdit ? '<div class="actions mb14"><button class="btn sm" data-act="mg-redir-front" data-id="' + esc(o.id) + '">Deploy front worker</button><span class="hint" style="margin-left:8px">builds this page\'s workers.dev link from here, no need to leave the editor</span></div>' : '') +
     '<div class="field"><label>Status lines (one per line)</label><textarea id="mgRMsgs" data-mgr="mgRMsgs" rows="3">' + esc((o.messages || []).join('\n')) + '</textarea></div>' +
     '<div class="field"><label>Preview</label><iframe id="mgPrev" style="width:100%;height:240px;border:1px solid var(--border);border-radius:10px;background:#fff" src="' + (o.previewURL || '') + '"></iframe></div>' +
     '<div class="actions"><button class="btn primary" data-act="' + (isEdit ? 'mg-redir-update' : 'mg-redir-save') + '" data-id="' + (o.id || '') + '">' + (isEdit ? 'Save changes' : 'Create') + '</button></div>';
