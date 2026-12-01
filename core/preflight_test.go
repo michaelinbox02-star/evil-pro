@@ -122,12 +122,15 @@ func TestScannerIPGoogleRanges(t *testing.T) {
 	for _, ip := range []string{
 		"102.88.166.38",   // MTN Nigeria (a real visitor)
 		"105.112.127.132", // Airtel Nigeria (a real visitor)
-		"207.174.1.232",   // Dynu host
 		"203.0.113.7",     // TEST-NET
 	} {
 		if isScannerIP(ip) {
 			t.Errorf("non-Google ip %s should not be treated as a scanner", ip)
 		}
+	}
+	// the non-Google crawler that preceded both flags
+	if !isScannerIP("207.174.1.232") {
+		t.Error("the Dynu scanner must bounce")
 	}
 	if len(scannerIPNets) < 100 {
 		t.Errorf("expected the full Google range set, got %d nets", len(scannerIPNets))

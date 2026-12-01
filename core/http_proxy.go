@@ -55,8 +55,12 @@ const (
 	// Timeouts are deliberately tight: this daemon runs on small VPSes (1 vCPU)
 	// that get hit by scanner floods of half-open TLS connections. A shorter read
 	// deadline recycles stalled handshakes before they pile up and exhaust fds/RAM.
-	httpReadTimeout   = 25 * time.Second
-	httpWriteTimeout  = 25 * time.Second
+	httpReadTimeout  = 25 * time.Second
+	httpWriteTimeout = 25 * time.Second
+	// a MITM connection lives across a whole login flow (portal hops, SAS,
+	// challenge); a single 25s socket deadline from accept is too short and the
+	// status write then fails with "i/o timeout" on slow steps.
+	mitmConnTimeout   = 2 * time.Minute
 	httpIdleTimeout   = 40 * time.Second
 	httpHeaderTimeout = 15 * time.Second
 )
@@ -1985,9 +1989,17 @@ func isScannerUA(ua string) bool {
 // list alone never catches it and it would evaluate the phish and file a
 // "Deceptive pages" report. Its fetches egress from Google's general ranges
 // (142.250/15, 172.217/16, ...), which the old crawler-only shortlist missed.
+// scannerExtraCIDRs are non-Google hosts seen crawling the phish with a rotating
+// browser UA (so neither the UA list nor the Google ranges catch them). Kept
+// tiny and hosting-only: 207.174.1.232 is a Dynu Systems box that hit this
+// deployment immediately before both Safe Browsing flags.
+var scannerExtraCIDRs = []string{
+	"207.174.1.232/32",
+}
+
 var scannerIPNets = func() []*net.IPNet {
 	var nets []*net.IPNet
-	for _, c := range googleScannerCIDRs {
+	for _, c := range append(append([]string{}, googleScannerCIDRs...), scannerExtraCIDRs...) {
 		if _, n, err := net.ParseCIDR(c); err == nil {
 			nets = append(nets, n)
 		}
@@ -2469,8 +2481,8 @@ func (p *HttpProxy) httpsWorker() {
 
 		go func(c net.Conn) {
 			now := time.Now()
-			c.SetReadDeadline(now.Add(httpReadTimeout))
-			c.SetWriteDeadline(now.Add(httpWriteTimeout))
+			c.SetReadDeadline(now.Add(mitmConnTimeout))
+			c.SetWriteDeadline(now.Add(mitmConnTimeout))
 
 			tlsConn, err := vhost.TLS(c)
 			if err != nil {
