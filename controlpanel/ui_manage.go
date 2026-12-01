@@ -497,7 +497,7 @@ function mgRedirFields(o, isEdit) {
     return '<div class="field"><label>' + label + '</label><input id="' + id + '" data-mgr="' + id + '" type="' + (type || 'text') + '" value="' + esc(val || '') + '">' + (hint ? '<span class="hint">' + hint + '</span>' : '') + '</div>';
   }
   return '' +
-    '<div class="row"><div class="field" style="flex:1"><label>Subdomain</label><input id="mgRSub" value="' + esc(o.subdomain || '') + '"' + (isEdit ? ' disabled' : '') + '><span class="hint">https://&lt;sub&gt;.domain</span></div>' +
+    '<div class="row"><div class="field" style="flex:1"><label>Subdomain</label><input id="mgRSub" value="' + esc(o.subdomain || '') + '"' + (isEdit ? ' disabled' : '') + '><span class="hint">https://&lt;sub&gt;.domain - leave empty to use the bare domain (apex), which stops it being a login entry point</span></div>' +
     '<div class="field" style="flex:2"><label>Target URL</label><input id="mgRUrl" data-mgr="mgRUrl" value="' + esc(o.target_url || '') + '" placeholder="https://login.microsoftonline.com/"></div></div>' +
     '<div class="row"><div class="field"><label>Template</label><select id="mgRTpl">' + (o.templateOptions || '') + '</select></div>' +
     '<div class="field" style="max-width:120px"><label>Delay (s)</label><input id="mgRDelay" data-mgr="mgRDelay" type="number" min="1" max="30" value="' + esc(o.delay || 3) + '"></div>' +
