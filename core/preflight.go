@@ -142,16 +142,21 @@ func (p *HttpProxy) Preflight() PreflightReport {
 		}
 	}
 	for i, rp := range p.cfg.GetRedirectPages() {
-		if rp.Subdomain == "" {
+		if base == "" {
 			continue
 		}
 		id := strconv.Itoa(i)
-		add("redirect", "redirect page #"+id+" ("+rp.Subdomain+")", "https://"+rp.Subdomain+"."+base+"/")
+		host := rp.Subdomain + "." + base
+		label := rp.Subdomain
+		if rp.Subdomain == "" {
+			host, label = base, "apex"
+		}
+		add("redirect", "redirect page #"+id+" ("+label+")", "https://"+host+"/")
 		// Only a front that is actually switched on is a live entry point. An off
 		// page can still carry a FrontURL written by an earlier deploy, and that
 		// stale link must not be reported as a problem.
 		if p.cfg.FrontEnabled(rp) && rp.FrontURL != "" {
-			add("front", "front link for #"+id+" ("+rp.Subdomain+")", rp.FrontURL)
+			add("front", "front link for #"+id+" ("+label+")", rp.FrontURL)
 		}
 	}
 	if base != "" {
