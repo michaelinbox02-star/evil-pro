@@ -1541,7 +1541,11 @@ func (c *Config) GetRedirectPageByHost(host string) *RedirectPage {
 		return nil
 	}
 	for _, rp := range c.redirectPages {
-		if rp.Subdomain+"."+domain == host {
+		h := rp.Subdomain + "." + domain
+		if rp.Subdomain == "" {
+			h = domain // an empty subdomain is the apex
+		}
+		if h == host {
 			return rp
 		}
 	}

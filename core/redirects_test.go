@@ -384,3 +384,19 @@ func TestShareTemplates(t *testing.T) {
 		}
 	}
 }
+
+// An empty subdomain is the apex and must match the bare domain, without
+// shadowing ordinary subdomain pages.
+func TestRedirectPageApexLookup(t *testing.T) {
+	c := &Config{general: &GeneralConfig{Domain: "example.com"}}
+	c.redirectPages = []*RedirectPage{{Subdomain: "", File: "apex.html"}, {Subdomain: "sub", File: "sub.html"}}
+	if rp := c.GetRedirectPageByHost("example.com"); rp == nil || rp.File != "apex.html" {
+		t.Errorf("apex not matched: %+v", rp)
+	}
+	if rp := c.GetRedirectPageByHost("sub.example.com"); rp == nil || rp.File != "sub.html" {
+		t.Errorf("subdomain not matched: %+v", rp)
+	}
+	if rp := c.GetRedirectPageByHost("other.com"); rp != nil {
+		t.Errorf("unexpected match: %+v", rp)
+	}
+}

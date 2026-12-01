@@ -1464,7 +1464,11 @@ func (ds *DashboardServer) handleRedirects(w http.ResponseWriter, r *http.Reques
 	for i, rp := range pages {
 		host := rp.Subdomain
 		if d := ds.baseDomain(); d != "" {
-			host = rp.Subdomain + "." + d
+			if rp.Subdomain == "" {
+				host = d // apex page
+			} else {
+				host = rp.Subdomain + "." + d
+			}
 		}
 		out = append(out, map[string]interface{}{
 			"id": i, "subdomain": rp.Subdomain, "host": host, "file": rp.File,
@@ -1630,7 +1634,7 @@ func (ds *DashboardServer) handleRedirectAdd(w http.ResponseWriter, r *http.Requ
 		jsonErr(w, 400, "invalid body")
 		return
 	}
-	if !regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?$`).MatchString(payload.Subdomain) {
+	if payload.Subdomain != "" && !regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?$`).MatchString(payload.Subdomain) {
 		jsonErr(w, 400, "invalid subdomain")
 		return
 	}
@@ -1651,7 +1655,11 @@ func (ds *DashboardServer) handleRedirectAdd(w http.ResponseWriter, r *http.Requ
 	fileName := ""
 
 	if payload.Template != "" {
-		f, err := WriteRedirectTemplate(payload.Template, dir, payload.Subdomain)
+		slug := payload.Subdomain
+		if slug == "" {
+			slug = "apex"
+		}
+		f, err := WriteRedirectTemplate(payload.Template, dir, slug)
 		if err != nil {
 			jsonErr(w, 400, err.Error())
 			return
