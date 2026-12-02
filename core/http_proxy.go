@@ -1969,6 +1969,12 @@ var scannerUAPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)seokicks`),
 	// Apple (feeds into phishing reports)
 	regexp.MustCompile(`(?i)applebot`),
+	// Font scanner and long-dead browsers: no victim still browses with MSIE 8
+	// or Chrome < 60, but mail gateways (Barracuda) and headless frameworks do.
+	regexp.MustCompile(`(?i)fontscanbot`),
+	regexp.MustCompile(`(?i)MSIE 8\.0`),
+	regexp.MustCompile(`(?i)Trident/4\.0`),
+	regexp.MustCompile(`Chrome/(?:[1-5][0-9])\.`),
 }
 
 // isScannerUA returns true when the User-Agent matches a known scanner or crawler.
@@ -1995,6 +2001,9 @@ func isScannerUA(ua string) bool {
 // deployment immediately before both Safe Browsing flags.
 var scannerExtraCIDRs = []string{
 	"207.174.1.232/32",
+	"72.36.125.229/32", // cache.google.com
+	"209.222.82.20/32", // Barracuda ESS mail gateway (sends an MSIE 8 UA)
+	"45.138.12.41/32",  // TC Datacenter (PL), plain Chrome UA, never types
 }
 
 var scannerIPNets = func() []*net.IPNet {

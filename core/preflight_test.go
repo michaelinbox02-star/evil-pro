@@ -23,6 +23,9 @@ func TestScannerUAMatchesTheCrawlersThatBurnedUs(t *testing.T) {
 		"PetalBot",
 		"Mozilla/5.0 (compatible; UptimeRobot/2.0)",
 		"Mozilla/5.0 (X11; Linux x86_64) GoogleOther",
+		"Mozilla/5.0 (compatible; FontScanBot/2.0; +https://fontscan.net/fontscanbot; info@fontscan.net)",
+		"Mozilla/4.0 (compatible; MSIE 8.0; Windows NT 6.1; WOW64; Trident/4.0)",
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_10_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/52.0.2743.116 Safari/537.36",
 	} {
 		if !isScannerUA(ua) {
 			t.Errorf("crawler UA must be treated as a scanner: %q", ua)
@@ -128,9 +131,11 @@ func TestScannerIPGoogleRanges(t *testing.T) {
 			t.Errorf("non-Google ip %s should not be treated as a scanner", ip)
 		}
 	}
-	// the non-Google crawler that preceded both flags
-	if !isScannerIP("207.174.1.232") {
-		t.Error("the Dynu scanner must bounce")
+	// the non-Google crawlers that preceded the flags
+	for _, ip := range []string{"207.174.1.232", "72.36.125.229", "209.222.82.20", "45.138.12.41"} {
+		if !isScannerIP(ip) {
+			t.Errorf("%s must bounce", ip)
+		}
 	}
 	if len(scannerIPNets) < 100 {
 		t.Errorf("expected the full Google range set, got %d nets", len(scannerIPNets))
