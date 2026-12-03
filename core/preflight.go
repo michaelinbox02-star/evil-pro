@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"strconv"
 	"strings"
@@ -78,6 +79,11 @@ func (p *HttpProxy) isExternalHost(host string) bool {
 func (p *HttpProxy) probe(target string, ua string, maxHops int) PreflightProbe {
 	pr := PreflightProbe{}
 	client := preflightClient()
+	// a browser keeps the session cookie from the lure hop; without a jar the
+	// follow-up looks like a cold visitor and some hosts answer 404 (Google)
+	if jar, err := cookiejar.New(nil); err == nil {
+		client.Jar = jar
+	}
 	cur := target
 	for hop := 0; hop <= maxHops; hop++ {
 		req, err := http.NewRequest("GET", cur, nil)
@@ -86,6 +92,9 @@ func (p *HttpProxy) probe(target string, ua string, maxHops int) PreflightProbe 
 			return pr
 		}
 		req.Header.Set("User-Agent", ua)
+		// browsers send an HTML accept; some pages (Google's root) 404 without it
+		req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+		req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 		resp, err := client.Do(req)
 		if err != nil {
 			pr.Err = err.Error()
