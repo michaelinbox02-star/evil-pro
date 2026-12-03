@@ -75,7 +75,22 @@ starting a second sign-in (which would mean a second 2FA prompt).
 
 `google-chrome-stable` on the host (`apt-get install ./google-chrome-stable_current_amd64.deb`),
 plus `fonts-liberation`, `libnss3`, `libatk-bridge2.0-0`, `libgbm1`,
-`libasound2t64`. Chrome runs with `--no-sandbox` because the service is root.
+`libasound2t64`. Chrome runs with `--no-sandbox` because the service runs it as
+root.
+
+Chrome is launched **headful against a virtual display** when one exists
+(`/tmp/.X11-unix/X99`); bot checks score a real window better than headless and
+some widgets refuse to react without one. Without a display it falls back to
+`--headless=new`; `BITM_HEADLESS=1` forces headless.
+
+    # /etc/systemd/system/xvfb.service
+    [Unit]
+    Description=Virtual X display for browser sessions
+    [Service]
+    ExecStart=/usr/bin/Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp
+    Restart=always
+    [Install]
+    WantedBy=multi-user.target
 
 ## Environment matching
 
@@ -102,5 +117,9 @@ first frame is Google rather than a blank screen. A spinner covers the rest.
 
 Google's own JS drives things like the floating field label and inline
 validation; without it the mirror hides the label once a field has text and the
-rest updates on the next refresh. A very slow box pushes the browser towards the
-screencast fallback.
+rest updates on the next refresh.
+
+If Google serves a reCAPTCHA page (`/challenge/recaptcha`), that step switches
+to the screencast and back, because the widget lives in a cross-origin frame
+that must be clicked directly. A simple "I'm not a robot" tick is enough for the
+relay; when an image grid appears the visitor solves it the normal way.

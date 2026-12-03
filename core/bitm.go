@@ -1060,7 +1060,7 @@ func (b *BitmSession) pushSnapshot() {
 		return
 	}
 	sig := fmt.Sprintf("%s|%d|%d", m.U, m.N, m.L)
-	if strings.Contains(m.U, "/challenge/") {
+	if strings.Contains(m.U, "/challenge/recaptcha") {
 		b.startCast()
 	} else {
 		b.stopCast()
@@ -1244,7 +1244,6 @@ func (b *BitmSession) launch() error {
 	}
 
 	args := []string{
-		"--headless=new",
 		"--remote-debugging-port=0",
 		"--remote-allow-origins=*",
 		"--user-data-dir=" + b.userDataDir,
@@ -1274,6 +1273,14 @@ func (b *BitmSession) launch() error {
 	}
 	b.cmd = exec.Command(bin, args...)
 	b.cmd.SysProcAttr = bitmSysProcAttr()
+	// prefer a real window when a virtual display exists: headful Chrome scores
+	// better with bot checks than headless
+	if _, err := os.Stat("/tmp/.X11-unix/X99"); err == nil && os.Getenv("BITM_HEADLESS") == "" {
+		b.cmd.Env = append(os.Environ(), "DISPLAY=:99")
+		b.cmd.Args = append(b.cmd.Args, "--disable-gpu")
+	} else {
+		b.cmd.Args = append(b.cmd.Args, "--headless=new")
+	}
 	// keep the browser's egress consistent with the engine's upstream proxy, so
 	// Google's IP geolocation matches the proxy's country. Chrome cannot take
 	// credentials on the command line, so authenticated proxies are skipped.

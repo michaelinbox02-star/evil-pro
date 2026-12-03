@@ -14,14 +14,14 @@ const bitmShellHTML = `<!doctype html>
 <link rel="icon" href="https://accounts.google.com/favicon.ico">
 <style>
   html,body{margin:0}
-  #__ov{position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;
+  #__ov{position:fixed;inset:0;z-index:3;display:flex;flex-direction:column;
     align-items:center;justify-content:center;gap:14px;background:#fff;color:#5f6368;
     font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center;padding:24px}
   #__ov.hide{display:none}
   #__sp{width:28px;height:28px;border:3px solid #e8eaed;border-top-color:#4285f4;
     border-radius:50%;animation:__sp 0.9s linear infinite}
   @keyframes __sp{to{transform:rotate(360deg)}}
-  #__cv{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;display:none}
+  #__cv{position:fixed;inset:0;z-index:2;width:100%;height:100%;object-fit:contain;background:#fff;display:none}
   #__cv.on{display:block}
   /* Google's placeholder is a div its own JS floats on input; without that JS
      it would sit on top of the typed value, so hide it when the field has one */
@@ -86,11 +86,15 @@ const bitmShellHTML = `<!doctype html>
         token = m.token;
         try { sessionStorage.setItem("bitm", token); } catch (err) {}
       } else if (m.t === "page") {
-        if (!/\/challenge\//.test(m.u || "")) { cast(false); }
+        if (!/\/challenge\/recaptcha/.test(m.u || "")) { cast(false); }
         apply(m.h || "", m.u || "");
         hide();
       } else if (m.t === "f") {
-        cast(true); drawFrame(m);
+        // only drawn while the server says the cast is on, so in-flight frames
+        // cannot leave the canvas over a mirrored page
+        if (castOn) { drawFrame(m); }
+      } else if (m.t === "cast") {
+        cast(true);
       } else if (m.t === "mirror") {
         cast(false);
       } else if (m.t === "err") {
