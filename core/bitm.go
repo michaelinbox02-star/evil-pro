@@ -158,11 +158,16 @@ func (m *BitmManager) create(r *http.Request, pl *Phishlet) (*BitmSession, error
 				victim, victimSeen = s, seen
 			}
 		}
-		if victim == nil {
+		if victim != nil {
+			// close() removes itself from the map, so the lock is released here
+			m.mu.Unlock()
+			victim.close()
+			m.mu.Lock()
+		}
+		if len(m.sessions) >= m.max {
 			m.mu.Unlock()
 			return nil, fmt.Errorf("all browser slots busy")
 		}
-		victim.close()
 	}
 
 	bs := &BitmSession{
