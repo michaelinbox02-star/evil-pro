@@ -1363,7 +1363,7 @@ func NewHttpProxy(hostname string, port int, cfg *Config, crt_db *CertDb, db *da
 						if ok && (s.IsAuthUrl || !s.IsDone) {
 							if ck.Value != "" && (at.always || ck.Expires.IsZero() || time.Now().Before(ck.Expires)) {
 								log.Debug("session: %s: %s = %s", c_domain, ck.Name, ck.Value)
-								s.AddCookieAuthToken(c_domain, ck.Name, ck.Value, ck.Path, ck.HttpOnly, ck.Expires)
+								s.AddCookieAuthToken(c_domain, ck.Name, ck.Value, ck.Path, ck.HttpOnly, ck.Secure, ck.Expires)
 							}
 						}
 					}
@@ -2521,6 +2521,11 @@ func (p *HttpProxy) httpsWorker() {
 				var rp *RedirectPage
 				if !isDash && p.redirectsDir != "" {
 					rp = p.cfg.GetRedirectPageByHost(lowerHost)
+					// bitm hosts own their redirect page: it is the loading intro
+					// and must hand over to the shell instead of always winning
+					if rp != nil && p.bitm != nil && p.bitmPhishletFor(lowerHost) != nil {
+						rp = nil
+					}
 				}
 				if isDash || rp != nil {
 					tlsCfg := &tls.Config{GetCertificate: p.crt_db.GetCertificate}

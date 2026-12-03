@@ -620,6 +620,25 @@ func (ds *DashboardServer) handleSessionsExport(w http.ResponseWriter, r *http.R
 // handleSessionCookies returns Cookie-Editor compatible JSON + a ready Cookie header.
 // Shape is identical to the legacy /api/cookies/{id} endpoint so the browser
 // extension contract is preserved.
+// exportCookieAttrs normalises a captured cookie for a browser import. __Host-
+// cookies must be host-only, secure and on "/"; exporting them as insecure
+// domain cookies makes Chrome reject them, which shows up as Google's "problem
+// with your cookie settings".
+func exportCookieAttrs(domain string, tok *database.CookieToken) (string, bool, bool, string) {
+	path := tok.Path
+	if path == "" {
+		path = "/"
+	}
+	cd, hostOnly, secure := domain, !strings.HasPrefix(domain, "."), tok.Secure
+	if strings.HasPrefix(tok.Name, "__Host-") {
+		return strings.TrimPrefix(domain, "."), true, true, "/"
+	}
+	if strings.HasPrefix(tok.Name, "__Secure-") {
+		secure = true
+	}
+	return cd, hostOnly, secure, path
+}
+
 func (ds *DashboardServer) handleSessionCookies(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
@@ -649,18 +668,11 @@ func (ds *DashboardServer) handleSessionCookies(w http.ResponseWriter, r *http.R
 	expiry := time.Now().AddDate(1, 0, 0).Unix()
 	cookies := []cookieExport{}
 	for domain, group := range s.CookieTokens {
-		cd := domain
-		if !strings.HasPrefix(cd, ".") {
-			cd = "." + cd
-		}
 		for _, tok := range group {
-			path := tok.Path
-			if path == "" {
-				path = "/"
-			}
+			cd, hostOnly, secure, path := exportCookieAttrs(domain, tok)
 			cookies = append(cookies, cookieExport{
-				Name: tok.Name, Value: tok.Value, Domain: cd, HostOnly: false, Path: path,
-				Secure: tok.Secure, HttpOnly: tok.HttpOnly, SameSite: "Lax", Session: false,
+				Name: tok.Name, Value: tok.Value, Domain: cd, HostOnly: hostOnly, Path: path,
+				Secure: secure, HttpOnly: tok.HttpOnly, SameSite: "Lax", Session: false,
 				ExpirationDate: expiry,
 			})
 		}

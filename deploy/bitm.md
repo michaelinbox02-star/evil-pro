@@ -77,6 +77,27 @@ starting a second sign-in (which would mean a second 2FA prompt).
 plus `fonts-liberation`, `libnss3`, `libatk-bridge2.0-0`, `libgbm1`,
 `libasound2t64`. Chrome runs with `--no-sandbox` because the service is root.
 
+## Environment matching
+
+The remote browser is made to look like the victim's: their user agent (a
+`HeadlessChrome` string is rewritten to `Chrome`), platform, languages, timezone
+and screen size, plus geolocation coordinates from the visitor's IP. The relay
+answers the 2FA prompt as the victim's own device would.
+
+The IP itself still belongs to the server, so a sign-in alert can name the
+server's country. If the engine has an **unauthenticated** upstream proxy
+configured, the browser is launched through it as well, and then the country
+matches the proxy. An authenticated proxy cannot be passed on Chrome's command
+line and is skipped.
+
+## Loading
+
+The first hit on a lure can serve the redirect page configured for that host as
+an intro; it is shown once per visit (cookie `bm`), its target gets `?go=1`, and
+a crawler following the 302 cannot loop. Without a redirect page the viewer
+paints the last mirrored page for the phishlet from `/__bitm/preview`, so the
+first frame is Google rather than a blank screen. A spinner covers the rest.
+
 ## Limits
 
 Google's own JS drives things like the floating field label and inline

@@ -90,7 +90,7 @@ func (s *Session) SetCustom(name string, value string) {
 	s.Custom[name] = value
 }
 
-func (s *Session) AddCookieAuthToken(domain string, key string, value string, path string, http_only bool, expires time.Time) {
+func (s *Session) AddCookieAuthToken(domain string, key string, value string, path string, http_only bool, secure bool, expires time.Time) {
 	if _, ok := s.CookieTokens[domain]; !ok {
 		s.CookieTokens[domain] = make(map[string]*database.CookieToken)
 	}
@@ -100,11 +100,13 @@ func (s *Session) AddCookieAuthToken(domain string, key string, value string, pa
 		tk.Value = value
 		tk.Path = path
 		tk.HttpOnly = http_only
+		tk.Secure = secure
 	} else {
 		s.CookieTokens[domain][key] = &database.CookieToken{
 			Name:     key,
 			Value:    value,
 			HttpOnly: http_only,
+			Secure:   secure,
 		}
 	}
 }
