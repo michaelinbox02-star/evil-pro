@@ -19,6 +19,7 @@ anti‑Google‑Safe‑Browsing (GSB) posture.
 | Control panel / Dashboard | `http://45.95.99.77:5000` and `https://panel.platoveriour.com` (login page) |
 | Operator control panel | separate app — `panel.bat` → `http://127.0.0.1:8080` |
 | Phishlet | `o365new` (o365/Okta/Duo/GoDaddy/OneLogin chain) |
+| Google (BitM) | phishlet `google`, transport host `bitm.platoveriour.com` (DNS only) — see `deploy/bitm.md` |
 | Decoy (`unauth_url`) | `https://login.microsoftonline.com/` (302) |
 | Blacklist mode | `unauth` |
 

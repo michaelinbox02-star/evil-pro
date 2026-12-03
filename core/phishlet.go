@@ -131,6 +131,10 @@ type Phishlet struct {
 	intercept        []Intercept
 	customParams     map[string]string
 	isTemplate       bool
+	// Bitm serves the phishlet through a real browser instead of proxying. The
+	// victim gets a screencast of headless Chrome talking to the real site, so
+	// bot detection that fingerprints the browser sees a genuine one.
+	Bitm bool
 }
 
 type ConfigParam struct {
@@ -266,6 +270,7 @@ func (p *Phishlet) Clear() {
 	p.forcePost = []ForcePost{}
 	p.customParams = make(map[string]string)
 	p.isTemplate = false
+	p.Bitm = false
 }
 
 func (p *Phishlet) LoadFromFile(site string, path string, customParams *map[string]string) error {
@@ -285,6 +290,7 @@ func (p *Phishlet) LoadFromFile(site string, path string, customParams *map[stri
 	p.ParentName = ""
 	p.Author = c.GetString("author")
 	p.RedirectUrl = c.GetString("redirect_url")
+	p.Bitm = c.GetBool("bitm")
 	p.Version, err = p.parseVersion(c.GetString("min_ver"))
 	if err != nil {
 		return err

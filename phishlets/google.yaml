@@ -1,6 +1,9 @@
 name: "google"
 author: "evil-pro"
 min_ver: "3.5.0"
+# Google's BotGuard rejects proxied pages at the identifier step. Serve it in a
+# real browser instead; the session is genuinely created there.
+bitm: true
 
 proxy_hosts:
   - { phish_sub: "accounts", orig_sub: "accounts", domain: "google.com", session: true, is_landing: true, auto_filter: false }
