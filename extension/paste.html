@@ -18,11 +18,11 @@
 
 <div class="wrap">
   <div class="note" style="margin-bottom:12px">
-    <span>Paste Cookie-Editor style JSON, our exported JSON, a raw <b>Cookie:</b> header, or a <b>name=value; name=value</b> string. A .json or .txt file can also be dropped below.</span>
+    <span>Paste or drop <b>a cookie export</b> — the file the dashboard or the Telegram bot delivers — or Cookie-Editor JSON, a raw <b>Cookie:</b> header, or <b>name=value; name=value</b>. The target is filled from the export's domains when you leave it blank.</span>
   </div>
 
   <div class="field">
-    <label class="dim" style="font-size:10.5px">Target URL (where to open and which domain plain text belongs to)</label>
+    <label class="dim" style="font-size:10.5px">Target URL (blank = derived from the cookie domains)</label>
     <input type="text" id="url" placeholder="https://login.microsoftonline.com/">
   </div>
 
@@ -41,6 +41,7 @@
 
   <div class="row" style="margin-top:10px"><span id="preview" class="dim">—</span>
     <button class="btn sm right" data-act="parse">Check</button></div>
+  <div class="note hide" id="hint" style="margin-top:8px"></div>
 
   <div class="field" style="margin-top:12px">
     <label class="dim" style="font-size:10.5px">Open in</label>
@@ -73,11 +74,15 @@ function showErr(m) {
   el.textContent = m;
 }
 
-function preview() {
+function preview(fill) {
   var text = $('#text').value, url = $('#url').value.trim();
   if (!text.trim()) { $('#preview').textContent = '—'; return; }
   SI.send({ action: 'parse', text: text, targetUrl: url }).then(function (r) {
     if (r.error) { $('#preview').innerHTML = '<span class="badge err">' + SI.esc(r.error) + '</span>'; return; }
+    if (fill && !url && r.suggest) {
+      $('#url').value = r.suggest;
+      $('#hint').textContent = 'Target taken from the cookie domains — change it if you prefer another page.';
+    }
     $('#preview').innerHTML = '<span class="badge ok">' + r.count + ' cookies</span> <span class="dim">(' + SI.esc(r.format) + ')</span><br>' +
       (r.domains || []).slice(0, 6).map(function (d) { return '<span class="pill">' + SI.esc(d) + '</span>'; }).join('');
   });
@@ -132,7 +137,7 @@ function readFile(f) {
   r.onload = function () {
     $('#text').value = r.result;
     if (!$('#name').value) $('#name').value = f.name.replace(/\.(json|txt)$/i, '').slice(0, 60);
-    preview();
+    preview(true);
   };
   r.readAsText(f);
 }

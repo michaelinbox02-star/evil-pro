@@ -298,6 +298,29 @@ function payload(id, user, cookies) {
   eq('paste used the given name', ch.__storage.active.name, 'pasted victim');
   ok('paste is marked in recent', (ch.__storage.recent || [])[0].id.indexOf('paste-') === 0);
 
+  console.log('\ntelegram export without a target url');
+  ch = mockChrome();
+  bg = load(ch);
+  const tg = JSON.stringify([
+    { name: '__Secure-1PSID', value: 'g.a000', domain: 'google.com', hostOnly: false, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' },
+    { name: '__Host-GAPS', value: '1:abc', domain: 'accounts.google.com', hostOnly: true, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' },
+    { name: 'OTZ', value: '8899', domain: 'accounts.google.com', hostOnly: true, path: '/', secure: false, httpOnly: false, sameSite: 'Lax' },
+  ]);
+  const tgres = await bg.onMessage({ action: 'paste', mode: 'incognito', name: 'telegram victim', text: tg });
+  eq('telegram export parsed', tgres.parsed, 3);
+  eq('target derived from the login domain', tgres.target, 'https://accounts.google.com/');
+  ok('derived target was opened', ch.__tabs.some((t) => t.url === 'https://accounts.google.com/'));
+
+  const hd = bg.cookieDetails({ name: '__Host-GAPS', value: '1:abc', domain: 'accounts.google.com', path: '/', secure: true });
+  ok('__Host- cookie omits the domain (host-only)', !hd.domain, JSON.stringify(hd));
+  ok('__Host- cookie forced secure', hd.secure === true);
+
+  const nd = bg.cookieDetails({ name: 'SID', value: 'x', domain: 'google.com', path: '/', secure: true });
+  ok('ordinary cookie keeps its domain', nd.domain === 'google.com');
+
+  const sug = bg.onMessage({ action: 'parse', text: '[{"name":"SID","value":"1","domain":"mail.example.test"},{"name":"X","value":"2","domain":"accounts.example.test"}]' });
+  eq('parse offers a login host as the target', (await sug).suggest, 'https://accounts.example.test/');
+
   const bad = await bg.onMessage({ action: 'paste', text: 'a=1', targetUrl: 'nope' });
   ok('paste rejects a bad target url', /target URL/.test(bad.error), bad.error);
 
