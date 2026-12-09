@@ -236,6 +236,13 @@ var SI = (function () {
       state = st;
       if (!state.settings) state.settings = {};
       render();
+    }).catch(function (e) {
+      // never leave a blank popup: say what failed and keep the way in
+      var main = document.getElementById('main');
+      if (!main) return;
+      main.innerHTML = '<div class="wrap"><div class="note warn">Background worker unreachable: ' + esc(e && e.message || e) +
+        '</div><div class="note">Reload the extension on <b>chrome://extensions</b> (the ↻ on its row), then reopen this popup.</div>' +
+        '<div class="row"><a data-act="paste">paste cookies</a><a data-act="options">options</a></div></div>';
     });
   }
 
@@ -309,7 +316,7 @@ var SI = (function () {
       }
     });
     chrome.storage.onChanged.addListener(function (c, area) { if (area === 'local') refresh(); });
-    refresh();
+  refresh().catch(function () {});
   }
 
   return { mount: mount, refresh: refresh, esc: esc, send: send, toast: toast };
