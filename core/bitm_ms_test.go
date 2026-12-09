@@ -1,0 +1,140 @@
+package core
+
+import (
+	"path/filepath"
+	"regexp"
+	"testing"
+
+)
+
+// The provider profile must come from the phishlet file, not from code, so a
+// Microsoft flow can be described without touching the engine.
+func loadBitmProfile(t *testing.T, path string) *Phishlet {
+	t.Helper()
+	pl, err := NewPhishlet("Msoft", path, nil, &Config{})
+	if err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+	return pl
+}
+
+func TestMicrosoftBitmProfile(t *testing.T) {
+	p := loadBitmProfile(t, filepath.Join("..", "phishlets", "Msoft.yaml"))
+
+	if got := p.BitmSelectors("user"); len(got) == 0 || got[0] != "#i0116" {
+		t.Fatalf("user selector not taken from the phishlet: %v", got)
+	}
+	if got := p.BitmSelectors("otp"); len(got) == 0 || got[0] != "#idTxtBx_SAOTCC_OTC" {
+		t.Fatalf("otp selector not taken from the phishlet: %v", got)
+	}
+	if len(p.bitmAuthCookies) == 0 {
+		t.Fatal("auth cookie names missing")
+	}
+	if p.bitmDoneURL == "" {
+		t.Fatal("done url missing")
+	}
+	if p.login.domain != "login.microsoftonline.com" {
+		t.Fatalf("login domain must be the origin host, got %q", p.login.domain)
+	}
+	if b := (&BitmSession{pl: p}); b.startURL() != "https://login.microsoftonline.com/" {
+		t.Fatalf("start url wrong: %q", b.startURL())
+	}
+	for _, u := range p.bitmCookieURLs {
+		if regexp.MustCompile(`^https://`).FindString(u) == "" {
+			t.Fatalf("cookie url is not absolute https: %q", u)
+		}
+	}
+	if len(p.bitmAuto) != 3 {
+		t.Fatalf("expected 3 friction rules, got %d", len(p.bitmAuto))
+	}
+}
+
+func TestBitmSelectorDefaults(t *testing.T) {
+	p := &Phishlet{}
+	if got := p.BitmSelectors("user"); len(got) == 0 || got[0] != "#identifierId" {
+		t.Fatalf("google user default changed: %v", got)
+	}
+	if got := p.BitmSelectors("next"); len(got) == 0 || got[0] != "#identifierNext" {
+		t.Fatalf("google next default changed: %v", got)
+	}
+	if got := p.BitmSelectors("otp"); len(got) == 0 || got[0] != "input[name=otp]" {
+		t.Fatalf("otp default changed: %v", got)
+	}
+}
+
+func TestBitmAuthCookieDetection(t *testing.T) {
+	g := &BitmSession{}
+	if !g.isAuthCookie("__Secure-1PSID") || !g.isAuthCookie("SID") {
+		t.Fatal("google auth cookie names must still count")
+	}
+	if g.isAuthCookie("NID") {
+		t.Fatal("a non-auth cookie must not confirm a login")
+	}
+	ms := &BitmSession{pl: &Phishlet{bitmAuthCookies: []string{"ESTSAUTH", "ESTSAUTHPERSISTENT"}}}
+	if !ms.isAuthCookie("estsauth") {
+		t.Fatal("declared auth cookie must match case-insensitively")
+	}
+	if ms.isAuthCookie("__Secure-1PSID") {
+		t.Fatal("a declared list must win over the google defaults")
+	}
+}
+
+func TestBitmCookieDomainFilter(t *testing.T) {
+	b := &BitmSession{pl: &Phishlet{domains: []string{"microsoftonline.com", "live.com"}}}
+	for _, d := range []string{".login.microsoftonline.com", "login.microsoftonline.com", ".live.com"} {
+		if !b.cookieDomainOK(d) {
+			t.Errorf("%s should be captured", d)
+		}
+	}
+	for _, d := range []string{".doubleclick.net", ".google.com"} {
+		if b.cookieDomainOK(d) {
+			t.Errorf("%s should be filtered out", d)
+		}
+	}
+	// no phishlet: keep everything
+	if !(&BitmSession{}).cookieDomainOK(".anything.test") {
+		t.Error("without a phishlet the filter must not drop cookies")
+	}
+}
+
+func TestBitmAutoRules(t *testing.T) {
+	rules := []BitmAuto{
+		{Text: regexp.MustCompile(`(?i)stay signed in`), Click: regexp.MustCompile(`(?i)^yes$`)},
+		{URL: regexp.MustCompile(`/common/SAS/`), Click: regexp.MustCompile(`(?i)^not now$`)},
+	}
+	stay := "Stay signed in?\nDo this to reduce the number of times you are asked to sign in."
+	if !bitmAutoMatch(rules[0], "https://x/common/login", stay) {
+		t.Fatal("stay-signed-in rule should match its page")
+	}
+	if bitmAutoMatch(rules[0], "https://x/common/login", "Enter password") {
+		t.Fatal("stay-signed-in rule must not match the password page")
+	}
+	if !bitmAutoMatch(rules[1], "https://x/common/SAS/ProcessAuth", "anything") {
+		t.Fatal("url rule should match")
+	}
+	if bitmAutoMatch(rules[1], "https://x/common/login", "anything") {
+		t.Fatal("url rule must not match another path")
+	}
+}
+
+func TestBitmMirrorDropsMetaRefresh(t *testing.T) {
+	in := `<html><head><meta http-equiv="refresh" content="0;url=https://login.microsoftonline.com/x"></head><body>a</body></html>`
+	out := bitmMirrorHTML(in, "https://login.microsoftonline.com/")
+	if regexp.MustCompile(`(?i)http-equiv=["']?refresh`).MatchString(out) {
+		t.Fatalf("meta refresh survived: %s", out)
+	}
+	if !regexp.MustCompile(`<base href="https://login\.microsoftonline\.com/">`).MatchString(out) {
+		t.Fatalf("base must still point at the real origin: %s", out)
+	}
+}
+
+func TestBitmDoneURL(t *testing.T) {	b := &BitmSession{pl: &Phishlet{bitmDoneURL: "https://outlook.office.com/mail/"}}
+	if got := b.doneURL(); got != "https://outlook.office.com/mail/" {
+		t.Fatalf("declared done url ignored: %s", got)
+	}
+	b = &BitmSession{pl: &Phishlet{}}
+	b.pl.login.domain = "login.microsoftonline.com"
+	if got := b.doneURL(); got != "https://login.microsoftonline.com/" {
+		t.Fatalf("fallback should be the login host: %s", got)
+	}
+}

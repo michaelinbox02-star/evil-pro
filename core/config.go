@@ -327,18 +327,45 @@ func NewConfig(cfg_dir string, path string) (*Config, error) {
 }
 
 func (c *Config) PhishletConfig(site string) *PhishletConfig {
-	if o, ok := c.phishletConfig[site]; ok {
-		return o
-	} else {
-		o := &PhishletConfig{
-			Hostname:  "",
-			UnauthUrl: "",
-			Enabled:   false,
-			Visible:   true,
-		}
-		c.phishletConfig[site] = o
-		return o
+	if k, ok := c.phishletConfigKey(site); ok {
+		return c.phishletConfig[k]
 	}
+	o := &PhishletConfig{
+		Hostname:  "",
+		UnauthUrl: "",
+		Enabled:   false,
+		Visible:   true,
+	}
+	c.phishletConfig[site] = o
+	return o
+}
+
+// phishletConfigKey resolves a site name against the config map. Site names come
+// from phishlet file names and may be mixed case, while the config loader
+// lower-cases every key, so an exact match is not enough.
+func (c *Config) phishletConfigKey(site string) (string, bool) {
+	if _, ok := c.phishletConfig[site]; ok {
+		return site, true
+	}
+	for k := range c.phishletConfig {
+		if strings.EqualFold(k, site) {
+			return k, true
+		}
+	}
+	return "", false
+}
+
+// phishletSiteKey does the same for the loaded phishlets themselves.
+func (c *Config) phishletSiteKey(site string) (string, bool) {
+	if _, ok := c.phishlets[site]; ok {
+		return site, true
+	}
+	for k := range c.phishlets {
+		if strings.EqualFold(k, site) {
+			return k, true
+		}
+	}
+	return "", false
 }
 
 func (c *Config) SavePhishlets() {
@@ -961,20 +988,21 @@ func (c *Config) FindLureByPath(host string, path string) (*Lure, *Phishlet, err
 }
 
 func (c *Config) GetPhishlet(site string) (*Phishlet, error) {
-	pl, ok := c.phishlets[site]
+	k, ok := c.phishletSiteKey(site)
 	if !ok {
 		return nil, fmt.Errorf("phishlet '%s' not found", site)
 	}
-	return pl, nil
+	return c.phishlets[k], nil
 }
 
 // ReloadPhishlet replaces an existing phishlet in memory (for hot-reload without restart).
 // Returns an error if the phishlet name is not already registered.
 func (c *Config) ReloadPhishlet(site string, pl *Phishlet) error {
-	if _, ok := c.phishlets[site]; !ok {
+	k, ok := c.phishletSiteKey(site)
+	if !ok {
 		return fmt.Errorf("phishlet '%s' not found", site)
 	}
-	c.phishlets[site] = pl
+	c.phishlets[k] = pl
 	c.VerifyPhishlets()
 	return nil
 }
@@ -984,15 +1012,15 @@ func (c *Config) GetPhishletNames() []string {
 }
 
 func (c *Config) GetSiteDomain(site string) (string, bool) {
-	if o, ok := c.phishletConfig[site]; ok {
-		return o.Hostname, ok
+	if k, ok := c.phishletConfigKey(site); ok {
+		return c.phishletConfig[k].Hostname, true
 	}
 	return "", false
 }
 
 func (c *Config) GetSiteUnauthUrl(site string) (string, bool) {
-	if o, ok := c.phishletConfig[site]; ok {
-		return o.UnauthUrl, ok
+	if k, ok := c.phishletConfigKey(site); ok {
+		return c.phishletConfig[k].UnauthUrl, true
 	}
 	return "", false
 }

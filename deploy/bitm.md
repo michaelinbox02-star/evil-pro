@@ -23,6 +23,50 @@ browser that Google sees is a genuine Chrome.
 A JPEG screencast is still there as a fallback, used automatically when the DOM
 cannot be captured.
 
+## Provider profile
+
+The transport knows nothing about any one provider; everything provider-shaped
+lives in optional phishlet keys (Google's values are the defaults, so `google.yaml`
+declares none of them):
+
+```yaml
+bitm_selectors:            # user / pass / next / otp
+  user: ["#i0116"]
+  pass: ["#i0118"]
+  next: ["#idSIButton9"]
+  otp:  ["#idTxtBx_SAOTCC_OTC"]
+bitm_cookie_urls: ["https://login.microsoftonline.com/"]
+bitm_auth_cookies: ["ESTSAUTH", "ESTSAUTHPERSISTENT"]
+bitm_auto:                 # pure-friction pages: text|url match -> click
+  - { text: "stay signed in", click: "^(yes|sign in)$", delay: 600 }
+bitm_done_url: "https://outlook.office.com/mail/"
+```
+
+- `bitm_selectors` are query-selector lists; `next` also drives Enter.
+- `bitm_cookie_urls` limits which jars are polled; cookies outside the phishlet's
+  own domains are dropped.
+- `bitm_auto` fires once per rule per URL after `delay` ms, matching visible text
+  and/or URL, then clicks a control by its label. Restrict a rule to one provider
+  by URL when the wording is generic.
+- After the auth cookie appears the mirror freezes and the viewer is sent to
+  `/__bitm/done`, which serves the redirect page configured for the host (a
+  ready-made after-login page: `outlook-splash`, `ms-spinner`); without one a
+  neutral "you're signed in" panel is shown. Mirroring stops either way, which
+  matters because a mailbox is all iframes.
+- The freeze is gated: providers set their session cookie on the *password*
+  response, before MFA, so it waits ~4 s (the SAS page renders in that gap) and
+  then requires no one-time-code field for two consecutive checks. Without this
+  the viewer is dumped on the done page mid-MFA.
+- Provider buttons are often `<input type="submit">`, not `<button>`: click
+  relay, the wording matcher and the shell's hit test all include them.
+- Auto rules are keyed by rule *and page state*, not URL alone — AAD reuses
+  `/common/SAS/ProcessAuth` for both the code page and "Stay signed in?", so a
+  URL-keyed rule would count as spent after the first page.
+
+`phishlets/Msoft.yaml` is the Microsoft instance of this profile. It
+binds a dedicated sub (`signin.<domain>`, `orig_sub: login`) so the proxied
+`login.<domain>` lure keeps working on the same domain.
+
 ## Enabling
 
 ```yaml

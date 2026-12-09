@@ -10,7 +10,7 @@ zone stays shield-free on purpose — Microsoft flow, not Google).
 | Lure link | `https://login.workaccountshq.com/auth/login` |
 | Decoy (`unauth_url`) | `https://login.microsoftonline.com/` (302) |
 | Blacklist mode | `unauth` |
-| Phishlet | `o365new` |
+| Phishlet | `o365new` (proxy). Second, BitM phishlet `Msoft` → `https://signin.workaccountshq.com/auth/login` |
 | Dashboard | `http://193.5.250.116:5000`, `https://panel.workaccountshq.com`, `admin` / `lexpanel123` |
 | Service | `evilginx.service` (systemd, `Restart=always`, `LimitNOFILE=200000`) |
 | Binary | `/root/evilginx2/build/evilginx` (rebuilt from repo HEAD) |
@@ -63,6 +63,11 @@ https://login.microsoftonline.com/`, `401`, `CN = *.workaccountshq.com`,
 
 ## Notes
 
+- **BitM for Microsoft is live** on `signin.` (`Msoft`, `login` sub mapped to the
+  origin host). It shares the box with the proxy lure on `login.`; both phishlets
+  are enabled and their hosts differ, so there is no routing clash. A phishlet
+  name must be resolvable case-insensitively — the engine lower-cases config keys,
+  so `Msoft` relies on the folding lookups in `core/config.go`.
 - This box is 2 GB / 2 vCPU. The BitM browser transport is only for the Google
   phishlet; `o365new` proxies normally, so 2 GB is fine. Do not raise the BitM cap
   here without watching `free -m` and `ss -tn state established | wc -l` (RUNBOOK §11).
