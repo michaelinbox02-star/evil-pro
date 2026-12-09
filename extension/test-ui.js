@@ -104,6 +104,18 @@ function loadUI(chrome, document) {
 function tick(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 (async function main() {
+  console.log('\nstatic page integrity');
+  const pages = ['popup.html', 'options.html', 'paste.html', 'session-card.html'];
+  for (const p of pages) {
+    const html = fs.readFileSync(path.join(__dirname, p), 'utf8');
+    // MV3 extension pages block inline <script>; one crept in and blanked the popup
+    ok(p + ' has no inline script', !/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/i.test(html));
+    const refs = [];
+    html.replace(/<script[^>]*\bsrc="([^"]+)"/g, (m, s) => { refs.push(s); return m; });
+    html.replace(/<link[^>]*\bhref="([^"]+)"/g, (m, h) => { refs.push(h); return m; });
+    refs.forEach((r) => ok(p + ' -> ' + r + ' exists', fs.existsSync(path.join(__dirname, r))));
+  }
+
   console.log('\npopup');
   let document = makeDoc();
   let chrome = makeChrome({}, []);
@@ -154,6 +166,19 @@ function tick(ms) { return new Promise((r) => setTimeout(r, ms)); }
   const h4 = document.getElementById('main').innerHTML;
   ok('three target buttons without a profile option', (h4.match(/data-act="open-mode"/g) || []).length === 3, 'n=' + (h4.match(/data-act="open-mode"/g) || []).length);
   ok('no Own profile button', !/Own profile/.test(h4));
+
+  console.log('\npopup when the worker never answers');
+  document = makeDoc();
+  chrome = makeChrome({}, []);
+  chrome.runtime.sendMessage = () => {}; // never calls back
+  SI = loadUI(chrome, document);
+  SI.mount(false);
+  const boot = document.getElementById('main').innerHTML;
+  ok('something is painted before the worker answers', /starting/.test(boot) && /data-act="paste"/.test(boot), boot);
+  await tick(1700);
+  const dead = document.getElementById('main').innerHTML;
+  ok('a dead worker is named, not a blank box', /did not answer|unreachable|not responding/i.test(dead), dead);
+  ok('paste is still reachable from the failure', /data-act="paste"/.test(dead));
 
   console.log('\noptions page');
   document = makeDoc();

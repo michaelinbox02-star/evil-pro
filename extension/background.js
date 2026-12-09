@@ -46,12 +46,18 @@ function normMode(m) {
 /* ------------------------------------------------- chrome api, both engines */
 function call(fn, obj, args) {
   return new Promise(function (res) {
+    var done = false;
+    var finish = function (r) {
+      if (done) return;
+      done = true;
+      void (chrome.runtime && chrome.runtime.lastError); // suppress the unchecked warning
+      res(r);
+    };
+    // a hung chrome.* call must not hang the whole action (that blanked the popup)
+    setTimeout(function () { finish(undefined); }, 3000);
     try {
-      fn.apply(obj, (args || []).concat([function (r) {
-        void (chrome.runtime && chrome.runtime.lastError); // suppress the unchecked warning
-        res(r);
-      }]));
-    } catch (e) { res(undefined); }
+      fn.apply(obj, (args || []).concat([finish]));
+    } catch (e) { finish(undefined); }
   });
 }
 const cookiesAll = (f) => call(chrome.cookies.getAll, chrome.cookies, [f]);
@@ -130,12 +136,20 @@ async function browserHint() {
 
 function sendNative(msg) {
   return new Promise(function (res) {
+    var done = false;
+    var finish = function (r) {
+      if (done) return;
+      done = true;
+      res(r);
+    };
+    // an uninstalled / wedged host otherwise leaves the caller waiting forever
+    setTimeout(function () { finish({ error: 'native host did not answer' }); }, 4000);
     try {
       chrome.runtime.sendNativeMessage(HOST, msg, function (r) {
         const err = chrome.runtime.lastError;
-        res(err ? { error: err.message } : (r || {}));
+        finish(err ? { error: err.message } : (r || {}));
       });
-    } catch (e) { res({ error: String((e && e.message) || e) }); }
+    } catch (e) { finish({ error: String((e && e.message) || e) }); }
   });
 }
 

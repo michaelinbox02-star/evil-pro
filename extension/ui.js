@@ -24,8 +24,24 @@ var SI = (function () {
   }
   function send(msg) {
     return new Promise(function (res) {
-      try { chrome.runtime.sendMessage(msg, function (r) { res(r || {}); }); }
-      catch (e) { res({ error: String(e.message || e) }); }
+      var done = false;
+      var finish = function (r) {
+        if (done) return;
+        done = true;
+        if (chrome.runtime.lastError) {
+          res({ error: 'background: ' + chrome.runtime.lastError.message });
+          return;
+        }
+        res(r || {});
+      };
+      // a dead worker never calls back; without this the popup stayed blank
+      var timer = setTimeout(function () { finish({ error: 'background worker did not answer (try reloading the extension)' }); }, 1500);
+      try {
+        chrome.runtime.sendMessage(msg, function (r) { clearTimeout(timer); finish(r); });
+      } catch (e) {
+        clearTimeout(timer);
+        finish({ error: String(e.message || e) });
+      }
     });
   }
   function fmt(ts) {
@@ -47,6 +63,7 @@ var SI = (function () {
   }
 
   var state = null;
+  var rendered = false;
   var wide = false;
 
   function victim(e) {
@@ -235,13 +252,15 @@ var SI = (function () {
       st.current = ls.currentSession || null;
       state = st;
       if (!state.settings) state.settings = {};
+      rendered = true;
       render();
     }).catch(function (e) {
       // never leave a blank popup: say what failed and keep the way in
+      rendered = true;
       var main = document.getElementById('main');
       if (!main) return;
-      main.innerHTML = '<div class="wrap"><div class="note warn">Background worker unreachable: ' + esc(e && e.message || e) +
-        '</div><div class="note">Reload the extension on <b>chrome://extensions</b> (the ↻ on its row), then reopen this popup.</div>' +
+      main.innerHTML = '<div class="wrap"><div class="note warn">Worker unreachable: ' + esc(e && e.message || e) +
+        '</div><div class="note">Reload the extension on <b>chrome://extensions</b> (the ↻ on its row), then reopen this popup. If it stays like this, open "service worker" there and send me the error.</div>' +
         '<div class="row"><a data-act="paste">paste cookies</a><a data-act="options">options</a></div></div>';
     });
   }
@@ -297,6 +316,14 @@ var SI = (function () {
   function mount(isWide) {
     wide = !!isWide;
     document.body.className = wide ? 'options' : 'popup';
+    // paint something immediately; a dead worker must not leave a blank box
+    var boot = document.getElementById('main');
+    if (boot) {
+      boot.innerHTML = '<div class="wrap"><div class="card"><div class="row"><span class="dot"></span>' +
+        '<span class="muted">starting…</span></div></div>' +
+        '<div class="row" style="margin-top:8px"><a data-act="paste">paste cookies</a>' +
+        (wide ? '' : '<a data-act="options">options</a>') + '</div></div>';
+    }
     document.addEventListener('click', function (e) {
       var el = e.target.closest ? e.target.closest('[data-act]') : null;
       if (!el) return;
@@ -316,7 +343,13 @@ var SI = (function () {
       }
     });
     chrome.storage.onChanged.addListener(function (c, area) { if (area === 'local') refresh(); });
-  refresh().catch(function () {});
+    setTimeout(function () {
+      if (rendered || !boot) return;
+      boot.innerHTML = '<div class="wrap"><div class="note warn">The background worker is not responding.</div>' +
+        '<div class="note">On <b>chrome://extensions</b> press ↻ on the Session Injector row and reopen this popup. If it stays, click <b>service worker</b> on that row and read the error.</div>' +
+        '<div class="row"><a data-act="paste">paste cookies</a>' + (wide ? '' : '<a data-act="options">options</a>') + '</div></div>';
+    }, 4000);
+    refresh().catch(function () {});
   }
 
   return { mount: mount, refresh: refresh, esc: esc, send: send, toast: toast };
