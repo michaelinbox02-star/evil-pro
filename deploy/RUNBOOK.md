@@ -24,6 +24,11 @@ anti‑Google‑Safe‑Browsing (GSB) posture.
 | Blacklist mode | `unauth` |
 
 > The apex `platoveriour.com` is **not** the lure host. Share the `login.` URL.
+>
+> A second engine box exists for the Microsoft flow: **`workaccountshq.com` on
+> `193.5.250.116`** — see [workaccountshq.md](workaccountshq.md). It has no
+> Cloudflare Worker front; the zone is deliberately shield-free. The invariants in
+> §2 apply to it unchanged.
 
 ---
 

