@@ -490,10 +490,14 @@ func (a *App) runInstall(j *Job, p *Profile, opts InstallOpts) error {
 	}
 
 	// geoip -------------------------------------------------------------------
+	// The engine reads -geoip-db <dir>/cfg/GeoIP (see systemdUnit), so the files
+	// must land there, not in <dir>/GeoIP.
 	j.log("── geoip databases")
-	jrun(j, c, fmt.Sprintf("curl -fsSL --max-time 120 -o %s/GeoIP/GeoLite2-City.mmdb https://github.com/mojolabs-id/GeoLite2-Database/releases/download/latest/GeoLite2-City.mmdb || true", shq(dir)))
-	jrun(j, c, fmt.Sprintf("curl -fsSL --max-time 120 -o %s/GeoIP/GeoLite2-ASN.mmdb https://github.com/jowinjohnchemban/GeoLite.mmdb/releases/download/2026.09.06/GeoLite2-ASN.mmdb || true", shq(dir)))
-	if out, _ := c.Run(fmt.Sprintf("ls -l %s/GeoIP | wc -l", shq(dir))); out != "" {
+	geo := dir + "/cfg/GeoIP"
+	jrun(j, c, "mkdir -p "+shq(geo))
+	jrun(j, c, fmt.Sprintf("curl -fsSL --max-time 120 -o %s/GeoLite2-City.mmdb https://github.com/P3TERX/GeoLite.mmdb/releases/latest/download/GeoLite2-City.mmdb || true", shq(geo)))
+	jrun(j, c, fmt.Sprintf("curl -fsSL --max-time 120 -o %s/GeoLite2-ASN.mmdb https://github.com/P3TERX/GeoLite.mmdb/releases/latest/download/GeoLite2-ASN.mmdb || true", shq(geo)))
+	if out, _ := c.Run(fmt.Sprintf("ls %s | wc -l", shq(geo))); out != "" {
 		j.logf("  geodb files: %s", strings.TrimSpace(out))
 	}
 
