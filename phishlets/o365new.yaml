@@ -31,6 +31,10 @@ proxy_hosts:
   # office.com routes the login to m365.cloud.microsoft; undeclared, its 301 is
   # left alone and the browser leaves the phish mid-flow (see deploy/experiments/passwordless.md).
   - { phish_sub: "m365", orig_sub: "m365", domain: "cloud.microsoft", session: true, is_landing: false, auto_filter: true }
+  # Copilot's own client (client_id 4765445b) answers the authorize with
+  # redirect_uri copilot.cloud.microsoft/landing. Undeclared, the final hop after
+  # "Stay signed in?" leaves the phish even though the capture is complete.
+  - { phish_sub: "copilot", orig_sub: "copilot", domain: "cloud.microsoft", session: true, is_landing: false, auto_filter: true }
   # A warm "/" hands off to WS-Federation via a form_post to
   # https://portal.microsoftonline.com?wa=wsignin1.0. Undeclared, that POST goes to
   # the real portal and the browser leaves the phish (seen with prompt=select_account).
