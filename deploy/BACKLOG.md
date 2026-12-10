@@ -78,8 +78,33 @@ Before the panel work, because the panel should manage a known state:
 - Record per-server hashes in `deploy/workaccountshq.md` / RUNBOOK so a drift is
   visible at a glance.
 
-## Known gaps to fix while in here
+## Mobile lures render as the desktop page
 
+The remote browser is launched with a desktop UA and `applyEnvNow` deliberately
+skips the UA override (`// TMP: no user agent override`), so setting the viewport
+to a phone width alone changes nothing for a site that branches on UA. MIC serves
+its desktop layout regardless of the narrow metrics.
+
+- Re-enable the UA override, keeping `HeadlessChrome → Chrome`, and make the
+  `mobile` flag set the platform (Android) and touch emulation.
+- `Emulation.setDeviceMetricsOverride` is already driven by the viewer's `size`;
+  it needs the mobile flag and DPR to be meaningful.
+- Test Google and Microsoft after re-enabling — both were tuned against the
+  Linux/desktop UA, so this is the one change that could disturb them.
+
+## A second lure jumps back to the first
+
+The viewer keeps its session token in `sessionStorage['bitm']`. `sessionStorage`
+is per tab, but a tab opened from another tab (`window.open`, the redirect page's
+Continue) inherits a *copy*, so the new tab resumes the previous session instead
+of starting its own. Two lures on one host collide the same way.
+
+- Put the token in the URL (`history.replaceState` to `?t=…`) once the socket
+  hands it out: a reload resumes, a fresh tab never inherits.
+- Keep `sessionStorage` only as a fallback and key it by lure path, and drop the
+  stored token when the path differs from the one it was stored for.
+
+## Known gaps to fix while in here
 - `pollFields` reads only `#identifierId, input[type=email]`, so a MIC session is
   stored without a username (its address box is `type=text`). Read the
   phishlet's `user` selector instead.
