@@ -18,6 +18,34 @@ func loadBitmProfile(t *testing.T, path string) *Phishlet {
 	return pl
 }
 
+func TestMchinaBitmProfile(t *testing.T) {
+	p := loadBitmProfile(t, filepath.Join("..", "phishlets", "Mchina.yaml"))
+
+	if got := p.BitmSelectors("user"); len(got) == 0 || got[0] != "input[type=text]" {
+		t.Fatalf("user selector not taken from the phishlet: %v", got)
+	}
+	if got := p.BitmSelectors("pass"); len(got) == 0 || got[0] != "input[type=password]" {
+		t.Fatalf("pass selector not taken from the phishlet: %v", got)
+	}
+	if p.login.domain != "login.made-in-china.com" {
+		t.Fatalf("login domain wrong: %q", p.login.domain)
+	}
+	if b := (&BitmSession{pl: p}); b.startURL() != "https://login.made-in-china.com/" {
+		t.Fatalf("start url wrong: %q", b.startURL())
+	}
+	// The pair is required (ANDed) by the auth_tokens section, so both names must
+	// count and a bystander cookie must not.
+	if !(&BitmSession{pl: p}).isAuthCookie("lg") || !(&BitmSession{pl: p}).isAuthCookie("LVT") {
+		t.Fatal("declared auth cookies must count")
+	}
+	if (&BitmSession{pl: p}).isAuthCookie("lang") {
+		t.Fatal("lang must not confirm a login")
+	}
+	if len(p.bitmCookieURLs) == 0 || p.bitmDoneURL == "" {
+		t.Fatal("cookie urls and done url must be set")
+	}
+}
+
 func TestMicrosoftBitmProfile(t *testing.T) {
 	p := loadBitmProfile(t, filepath.Join("..", "phishlets", "Msoft.yaml"))
 

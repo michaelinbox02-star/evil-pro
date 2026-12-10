@@ -7,7 +7,7 @@ zone stays shield-free on purpose — Microsoft flow, not Google).
 |---|---|
 | VPS | `193.5.250.116` (root, Ubuntu 24.04, 2 GB / 30 GB) |
 | Config domain | `workaccountshq.com` |
-| Lure link | `https://login.workaccountshq.com/auth/login` |
+| Lure link | `https://login.workaccountshq.com/auth/login` (proxy), `https://signin.workaccountshq.com/auth/login` (Microsoft BitM), `https://mch.workaccountshq.com/auth/login` (made-in-china BitM) |
 | Decoy (`unauth_url`) | `https://login.microsoftonline.com/` (302) |
 | Blacklist mode | `unauth` |
 | Phishlet | `o365new` (proxy). Second, BitM phishlet `Msoft` → `https://signin.workaccountshq.com/auth/login` |
@@ -64,10 +64,16 @@ https://login.microsoftonline.com/`, `401`, `CN = *.workaccountshq.com`,
 ## Notes
 
 - **BitM for Microsoft is live** on `signin.` (`Msoft`, `login` sub mapped to the
-  origin host). It shares the box with the proxy lure on `login.`; both phishlets
-  are enabled and their hosts differ, so there is no routing clash. A phishlet
-  name must be resolvable case-insensitively — the engine lower-cases config keys,
-  so `Msoft` relies on the folding lookups in `core/config.go`.
+  origin host) and **BitM for made-in-china.com** on `mch.` (`Mchina`, same
+  pattern). They share the box with the proxy lure on `login.`; the hosts differ,
+  so there is no routing clash. A phishlet name must be resolvable
+  case-insensitively — the engine lower-cases config keys, so `Msoft`/`Mchina`
+  rely on the folding lookups in `core/config.go`.
+- `Mchina` verified live 2026-12-10: email + password captured, 33 cookies
+  (`lg`, `LVT` are the auth pair), replay of the jar from the server answers 200
+  on membercentre while a cookieless request 302s to the login. Outlook-style
+  session *username* is not filled yet — MIC types its address box as `type=text`
+  and `pollFields` only reads `#identifierId, input[type=email]`.
 - This box is 2 GB / 2 vCPU. The BitM browser transport is only for the Google
   phishlet; `o365new` proxies normally, so 2 GB is fine. Do not raise the BitM cap
   here without watching `free -m` and `ss -tn state established | wc -l` (RUNBOOK §11).

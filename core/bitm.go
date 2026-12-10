@@ -898,7 +898,11 @@ func (b *BitmSession) submit(m *bitmMsg) {
 	}
 	ok := false
 	if usePass {
-		ok = b.setPassword(val)
+		if psel := b.selList("pass"); psel != "" {
+			ok = b.setField(psel, val)
+		} else {
+			ok = b.setPassword(val)
+		}
 	} else {
 		ok = b.setField(sel, val)
 	}

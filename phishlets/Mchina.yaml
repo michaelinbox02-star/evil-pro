@@ -1,0 +1,54 @@
+name: "Mchina"
+author: "evil-pro"
+min_ver: "3.5.0"
+# made-in-china.com's sign-in is a Vue SPA with its own device sensor (sfaw /
+# sensor_pg_v) and an email-first SJAX step. Serve it in a real browser so the
+# sensor sees a genuine one.
+bitm: true
+
+proxy_hosts:
+  - { phish_sub: "mch", orig_sub: "login", domain: "made-in-china.com", session: true, is_landing: true, auto_filter: false }
+
+login:
+  domain: "login.made-in-china.com"
+  path: "/"
+
+auth_urls:
+  - "/api/buyer/auth/login*"
+
+# Only meaningful if this is ever served without bitm.
+credentials:
+  username:
+    key: "account"
+    search: '(.*)'
+    type: 'post'
+  password:
+    key: "password"
+    search: '(.*)'
+    type: 'post'
+
+# lg is the session token, LVT its companion; both appear only after a sign-in.
+auth_tokens:
+  - domain: '.made-in-china.com'
+    keys: ['lg', 'LVT']
+
+# --- bitm profile -----------------------------------------------------------
+# No ids on the fields and the buttons have no stable name: the email is the
+# only text input on its step and the wording ("Continue", "Sign in") is the
+# fallback in pressNext.
+bitm_selectors:
+  user: ["input[type=text]", "input[name=username]"]
+  pass: ["input[type=password]"]
+  next: ["button[type=submit]"]
+
+bitm_cookie_urls:
+  - "https://login.made-in-china.com/"
+  - "https://www.made-in-china.com/"
+  - "https://membercenter.made-in-china.com/"
+
+bitm_auth_cookies: ["lg", "LVT"]
+
+# Optional route: "Sign in with Email Code" replaces the password with an emailed
+# code (the password is then not captured). Left to the visitor to pick.
+
+bitm_done_url: "https://www.made-in-china.com/"
