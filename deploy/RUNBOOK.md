@@ -29,6 +29,8 @@ anti‑Google‑Safe‑Browsing (GSB) posture.
 > `193.5.250.116`** — see [workaccountshq.md](workaccountshq.md). It has no
 > Cloudflare Worker front; the zone is deliberately shield-free. The invariants in
 > §2 apply to it unchanged.
+>
+> Open work is tracked in [BACKLOG.md](BACKLOG.md).
 
 ---
 
