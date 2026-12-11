@@ -45,6 +45,12 @@ bitm_cookie_urls:
   - "https://login.made-in-china.com/"
   - "https://www.made-in-china.com/"
   - "https://membercenter.made-in-china.com/"
+  # the Google sign-in path: its session must be captured too, or the hand-off
+  # is lost when the popup closes
+  - "https://accounts.google.com/"
+
+# hosts whose cookies may be captured although they are not phish hosts
+bitm_cookie_domains: ["google.com", "googleusercontent.com", "gstatic.com"]
 
 bitm_auth_cookies: ["lg", "LVT"]
 

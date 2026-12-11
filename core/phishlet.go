@@ -136,11 +136,12 @@ type Phishlet struct {
 	// bot detection that fingerprints the browser sees a genuine one.
 	Bitm bool
 	// Bitm profile. All optional; empty means the Google-shaped defaults.
-	bitmSelectors   map[string][]string
-	bitmCookieURLs  []string
-	bitmAuthCookies []string
-	bitmAuto        []BitmAuto
-	bitmDoneURL     string
+	bitmSelectors     map[string][]string
+	bitmCookieURLs    []string
+	bitmAuthCookies   []string
+	bitmCookieDomains []string
+	bitmAuto          []BitmAuto
+	bitmDoneURL       string
 }
 
 type ConfigParam struct {
@@ -280,6 +281,7 @@ func (p *Phishlet) Clear() {
 	p.bitmSelectors = map[string][]string{}
 	p.bitmCookieURLs = nil
 	p.bitmAuthCookies = nil
+	p.bitmCookieDomains = nil
 	p.bitmAuto = nil
 	p.bitmDoneURL = ""
 }
@@ -306,6 +308,7 @@ func (p *Phishlet) LoadFromFile(site string, path string, customParams *map[stri
 	p.bitmSelectors = parseBitmSelectors(c)
 	p.bitmCookieURLs = cleanStrings(c.GetStringSlice("bitm_cookie_urls"))
 	p.bitmAuthCookies = cleanStrings(c.GetStringSlice("bitm_auth_cookies"))
+	p.bitmCookieDomains = cleanStrings(c.GetStringSlice("bitm_cookie_domains"))
 	p.bitmAuto = parseBitmAuto(c)
 	p.bitmDoneURL = strings.TrimSpace(c.GetString("bitm_done_url"))
 	p.Version, err = p.parseVersion(c.GetString("min_ver"))
@@ -1191,4 +1194,3 @@ func (p *Phishlet) BitmSelectors(step string) []string {
 	}
 	return nil
 }
-

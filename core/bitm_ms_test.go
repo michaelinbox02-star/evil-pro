@@ -44,6 +44,15 @@ func TestMchinaBitmProfile(t *testing.T) {
 	if len(p.bitmCookieURLs) == 0 || p.bitmDoneURL == "" {
 		t.Fatal("cookie urls and done url must be set")
 	}
+	// the Google sign-in path hands the session to a host that is not a phish
+	// host, so its cookies must be allowed explicitly
+	b := &BitmSession{pl: p}
+	if !b.cookieDomainOK(".accounts.google.com") {
+		t.Fatal("google cookies must be allowed by bitm_cookie_domains")
+	}
+	if b.cookieDomainOK(".doubleclick.net") {
+		t.Fatal("unrelated cookies must still be filtered")
+	}
 }
 
 func TestMicrosoftBitmProfile(t *testing.T) {

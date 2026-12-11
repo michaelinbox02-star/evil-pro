@@ -53,7 +53,7 @@ const bitmShellHTML = `<!doctype html>
   function done(u) {
     if (finished) { return; }
     finished = true;
-    try { sessionStorage.removeItem("bitm"); } catch (e) {}
+    try { sessionStorage.removeItem("bitm:" + location.pathname); } catch (e) {}
     if (ws) { try { ws.close(); } catch (e) {} }
     location.replace(ORIGIN + "/__bitm/done?t=" + encodeURIComponent(token || "") +
       (u ? "&u=" + encodeURIComponent(u) : ""));
@@ -69,7 +69,29 @@ const bitmShellHTML = `<!doctype html>
     if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); }
   }
 
-  try { token = sessionStorage.getItem("bitm"); } catch (e) {}
+  try { token = sessionStorage.getItem("bitm:" + location.pathname); } catch (e) {}
+  // A tab opened from another tab inherits sessionStorage, so a fresh lure would
+  // otherwise resume the previous session. The URL wins over the store, and the
+  // store is keyed by path.
+  var qtok = null;
+  try { qtok = new URLSearchParams(location.search).get("t"); } catch (e) {}
+  if (qtok) { token = qtok; }
+
+  function saveToken(t) {
+    if (!t) { return; }
+    try { sessionStorage.setItem("bitm:" + location.pathname, t); } catch (e) {}
+    // Carry it in the URL: a reload resumes, a brand new tab never inherits.
+    // The URL must be absolute: the mirror's <base> points at the vendor, so a
+    // relative one would resolve to the vendor origin and replaceState throws.
+    try {
+      var u = new URL(location.origin + location.pathname + location.search);
+      if (u.searchParams.get("t") !== t) {
+        u.searchParams.set("t", t);
+        history.replaceState(null, "", u.toString());
+      }
+    } catch (e) {}
+  }
+
   var host = location.hostname, parts = host.split(".");
   var wsHost = parts.length > 2 ? "bitm." + parts.slice(1).join(".") : host;
 
@@ -124,7 +146,7 @@ const bitmShellHTML = `<!doctype html>
       if (!m) { return; }
       if (m.t === "hello") {
         token = m.token;
-        try { sessionStorage.setItem("bitm", token); } catch (e) {}
+        saveToken(token);
         sendEnv();
       } else if (m.t === "page") {
         seq = m.s || seq;
@@ -175,7 +197,7 @@ const bitmShellHTML = `<!doctype html>
       try { m = JSON.parse(e.data); } catch (err) { return; }
       if (m.t === "hello") {
         token = m.token;
-        try { sessionStorage.setItem("bitm", token); } catch (err) {}
+        saveToken(token);
       } else if (m.t === "page") {
         if (!/\/challenge\/recaptcha/.test(m.u || "")) { cast(false); }
         apply(m.h || "", m.u || "");
@@ -472,11 +494,18 @@ const bitmShellHTML = `<!doctype html>
     var rv = e.target.closest ? e.target.closest("input[type=checkbox], [role=checkbox], label, [jsname=V67aGc]") : null;
     if (rv && toggleReveal(rv)) { e.preventDefault(); return; }
     var act = (e.target.closest ? e.target.closest("a, button, [role=button]") : null) || hitAct(px, py);
+    // The rebuilt page can nest controls in large clickable wrappers (a whole
+    // card, a hero link). If the point sits on something smaller, use that.
+    var under = hitAct(px, py);
+    if (under && act && under !== act) {
+      var ra = act.getBoundingClientRect(), ru = under.getBoundingClientRect();
+      if (ru.width * ru.height < ra.width * ra.height) { act = under; }
+    }
     if (act && isNext(act)) {
       e.preventDefault();
       // challenge pages carry no field; there Next is just a click
       if (!visible("#identifierId, input[type=email]") && !passField()) {
-        send({ t: "el", i: act.id || "", j: act.getAttribute("jsname") || "", tx: (act.innerText || "").trim().slice(0, 40) });
+        send({ t: "el", i: act.id || "", j: act.getAttribute("jsname") || "", tx: (act.innerText || "").trim().slice(0, 40), x: px, y: py });
         return;
       }
       submitSoon();
@@ -485,7 +514,7 @@ const bitmShellHTML = `<!doctype html>
     if (act) {
       // name the element; the two layouts are not pixel identical
       e.preventDefault();
-      send({ t: "el", i: act.id || "", j: act.getAttribute("jsname") || "", tx: (act.innerText || "").trim().slice(0, 40) });
+      send({ t: "el", i: act.id || "", j: act.getAttribute("jsname") || "", tx: (act.innerText || "").trim().slice(0, 40), x: px, y: py });
       return;
     }
     send({ t: "click", x: px, y: py });
@@ -499,7 +528,21 @@ const bitmShellHTML = `<!doctype html>
     }
   }, true);
 
-  document.addEventListener("submit", function (e) { e.preventDefault(); submitSoon(); }, true);
+  document.addEventListener("submit", function (e) {
+    e.preventDefault();
+    // A form submit is only a login step when the primary control did it. The
+    // vendor's other submit buttons ("Continue with Google", "Sign in with QR
+    // Code") must be relayed as clicks, or the step never leaves the page.
+    var sub = e.submitter;
+    if (sub && !isNext(sub)) {
+      var r = sub.getBoundingClientRect();
+      send({ t: "el", i: sub.id || "", j: sub.getAttribute("jsname") || "",
+        tx: (sub.innerText || sub.value || "").trim().slice(0, 40),
+        x: r.left + r.width / 2, y: r.top + r.height / 2 });
+      return;
+    }
+    submitSoon();
+  }, true);
 
   document.addEventListener("keydown", function (e) {
     if (castOn) {
