@@ -9,18 +9,22 @@ Most MIC buyers sign in with Google, so the button is the main path, not a
 footnote. It is a BitM problem, not an MIC one: the remote browser must run a
 full Google OAuth round trip.
 
-What blocks it today:
+**State:** popup transport is in (commit `8cb18fa`): new page targets are
+auto-attached, mirrored and released back to the opener, the click carries real
+coordinates, and the MIC phishlet already allows google.com cookies. Two live
+runs reached Google's identifier page in the mirror. Still open:
 
-- **Popups.** The Google button opens `accounts.google.com` in a popup
-  (`window.open`), i.e. a second CDP target. `launch`/`dialPage` attach exactly
-  one page. Needed: `Target.setDiscoverTargets` (or `Target.setAutoAttach`) and a
-  switch of the mirror to the newest popup target, plus closing the popup when it
-  hands control back.
-- **Cookie scope.** `Mchina` filters cookies to `made-in-china.com`, so Google's
-  cookies (and the account already signed in to Google in that profile) are
-  dropped. The phishlet needs the google auth hosts in `bitm_cookie_urls` and a
-  domain list that covers them; the *MIC* auth signal stays `lg`/`LVT` (they are
-  only set after Google returns).
+- the popup sometimes fails to open at all when several sessions are alive
+  (seen with 4+ stale sessions / 46 chrome processes) — check eviction churn
+  first, then whether the click carries transient activation;
+- after consent the popup returns to `login.made-in-china.com/sns/oauth/google`;
+  `dropPopup` handles the close, but the return hop has not been watched yet;
+- the `copilot`-style last-mile check: session must end authenticated on `lg`/`LVT`
+  with no password typed (the whole point is the skipped password).
+
+Test plan: fresh profile → lure → "Continue with Google" → account chooser →
+consent → back on MIC signed in → `lg`/`LVT` present, jar replays on
+membercentre, Telegram fired.
 - **Consent + return.** After picking an account, Google shows the consent screen
   and returns to `login.made-in-china.com/...`; the mirror must follow the popup
   closing and re-attach to the opener.
