@@ -40,6 +40,16 @@ function copy(text) {
 async function api(method, path, body) {
   var opt = { method: method, headers: {} };
   if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  // a lure-scoped view carries lure=…&k=… on the page URL; forward it, or the
+  // server cannot tell the scope and answers with every lure's sessions
+  var scope = '';
+  try {
+    var q = new URLSearchParams(location.search);
+    if (q.get('lure') && q.get('k')) {
+      scope = 'lure=' + encodeURIComponent(q.get('lure')) + '&k=' + encodeURIComponent(q.get('k'));
+    }
+  } catch (e) {}
+  if (scope) { path += (path.indexOf('?') < 0 ? '?' : '&') + scope; }
   var r = await fetch(path, opt);
   if (r.status === 401) { location.href = '/login'; throw new Error('unauthorized'); }
   var ct = r.headers.get('content-type') || '';

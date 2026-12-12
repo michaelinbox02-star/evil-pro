@@ -404,6 +404,9 @@ func (ds *DashboardServer) handleSessions(w http.ResponseWriter, r *http.Request
 		return
 	}
 	sessions := ds.cachedSessions()
+	if l, ok := ds.scopeFromRequest(r); ok {
+		sessions = ds.scopedSessionList(l, sessions)
+	}
 
 	q := r.URL.Query()
 	search := strings.ToLower(strings.TrimSpace(q.Get("search")))
@@ -535,6 +538,10 @@ func (ds *DashboardServer) handleSessionDetail(w http.ResponseWriter, r *http.Re
 		jsonErr(w, 404, "session not found")
 		return
 	}
+	if !ds.inScope(r, s) {
+		jsonErr(w, 404, "session not found")
+		return
+	}
 	writeJSON(w, 200, ds.toPanelSession(s))
 }
 
@@ -647,6 +654,10 @@ func (ds *DashboardServer) handleSessionCookies(w http.ResponseWriter, r *http.R
 	}
 	s, err := ds.db.GetSessionById(id)
 	if err != nil {
+		jsonErr(w, 404, "session not found")
+		return
+	}
+	if !ds.inScope(r, s) {
 		jsonErr(w, 404, "session not found")
 		return
 	}
@@ -1040,7 +1051,13 @@ func (ds *DashboardServer) lureDTO(i int, l *Lure) map[string]interface{} {
 func (ds *DashboardServer) handleLures(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]interface{}{}
 	for i, l := range ds.cfg.lures {
-		out = append(out, ds.lureDTO(i, l))
+		dto := ds.lureDTO(i, l)
+		if l.Id != "" {
+			host, path := ds.lureLanding(l)
+			dto["view_path"] = "/?" + ds.scopeQuery(l)
+			dto["view_url"] = "https://" + host + path
+		}
+		out = append(out, dto)
 	}
 	writeJSON(w, 200, map[string]interface{}{"lures": out})
 }

@@ -254,6 +254,11 @@ func (ds *DashboardServer) auth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// a lure-scoped view (buyer link) carries its own key
+		if _, ok := ds.scopeFromRequest(r); ok {
+			next.ServeHTTP(w, r)
+			return
+		}
 
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"error": "unauthorized"})
