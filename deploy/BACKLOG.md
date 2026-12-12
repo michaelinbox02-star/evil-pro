@@ -36,24 +36,18 @@ Test plan: fresh profile → lure → "Continue with Google" → account chooser
 consent → back on MIC signed in → `lg`/`LVT` present, jar replays on
 membercentre, Telegram fired.
 
-## 2. Dashboard scoped to one lure
+## 2. Dashboard scoped to one lure — **done** (`bc5b425`)
 
-Needed so a buyer only ever sees the sessions of their own lure.
-
-- Sessions already carry `landing_url`; map that to a lure id at capture time
-  (`lures` lookup by host + path in the same place the session is created) and
-  store it, so filtering is a column, not a URL match.
-- Dashboard gets a scope: `/dashboard?lure=<id>&k=<secret>` (or a per-lure
-  subdomain, e.g. `panel-<lure>`), with the secret stored on the lure. A scoped
-  view lists only its lure, hides the phishlet/blacklist/settings tabs it cannot
-  see, and refuses ids from other lures on the detail/export/cookie endpoints.
-- Extension hand-off (`currentSession`) and the `api/v1/sessions*` routes must
-  honour the same scope, or the filter is cosmetic.
-- Optional later: per-lure basic-auth user instead of a query secret.
+`/?lure=<id>&k=<hmac>` shows only that lure; the key derives from the dashboard
+password, sessions are matched by landing host+path (so old captures count), and
+detail/cookie endpoints refuse foreign ids. Remaining polish: per-lure basic-auth
+user instead of a query key, and hiding the tabs a scoped viewer cannot use.
 
 ## 3. Control panel parity with the engine
 
-The panel predates every BitM feature and cannot see them. Concretely missing:
+**Started:** an **Update all** button on the server list pushes the local binary
+to every profile (one job each; the binary is provider-agnostic). Still missing,
+all of it needed before the panel can manage BitM:
 
 - BitM toggle **and the whole provider profile** per phishlet (selectors, cookie
   urls, auth cookies, friction rules, done url) — edit + validate + save, not
@@ -70,17 +64,13 @@ The panel predates every BitM feature and cannot see them. Concretely missing:
 - A new-VPS path that is genuinely one form: domain, phishlet, cert mode,
   firewall, then the same verification the install job already runs.
 
-## 4. Bring every server to the same build
+## 4. Bring every server to the same build — **done** (2026-12-10)
 
-Before the panel work, because the panel should manage a known state:
-
-- `platoveriour` (103.139.48.93) still runs the pre-BitM-profile binary and the
-  old `o365new.yaml` without the `copilot` line. Push both, restart, re-verify
-  the anti-GSB probes (scanner 302, `:80` 302, dashboard 401).
-- `workaccountshq` is current (`e8afe735`) with `Msoft` + `Mchina`; nothing to do
-  beyond keeping it the reference.
-- Record per-server hashes in `deploy/workaccountshq.md` / RUNBOOK so a drift is
-  visible at a glance.
+`platoveriour` is on `e4145d9` with the `o365new.yaml` that carries the `copilot`
+line, and the anti-GSB probes were re-run: scanner `302` to the real login, `:80`
+`302` to the https lure, dashboard `401`, cert `CN=*.platoveriour.com`, Google
+lure still serves. Its GSB status read `2` (not `1`) at the time — re-check, but
+the decoy behaviour is intact.
 
 ## Mobile lures render as the desktop page
 

@@ -232,6 +232,7 @@ func (a *App) buildMux() http.Handler {
 	h("GET", "/api/profiles/{id}/status", a.handleStatus)
 	h("POST", "/api/profiles/{id}/install", a.handleInstall)
 	h("POST", "/api/profiles/{id}/update", a.handleUpdate)
+	h("POST", "/api/profiles/update-all", a.handleUpdateAll)
 	h("POST", "/api/profiles/{id}/action", a.handleAction)
 	h("POST", "/api/profiles/{id}/uninstall", a.handleUninstall)
 	h("POST", "/api/profiles/{id}/repair", a.handleRepair)

@@ -370,6 +370,26 @@ func (a *App) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"job": j.ID})
 }
 
+// handleUpdateAll pushes the local binary to every profile. The engine binary is
+// provider-agnostic (phishlets are data), so one build is right for all servers;
+// each profile gets its own job so one failure does not hide the others.
+func (a *App) handleUpdateAll(w http.ResponseWriter, r *http.Request) {
+	type started struct {
+		ID   string `json:"id"`
+		Host string `json:"host"`
+		Job  string `json:"job"`
+	}
+	out := []started{}
+	for _, p := range a.store.List() {
+		if p.Host == "" || p.DashboardPass == "" {
+			continue
+		}
+		j := a.StartUpdate(p)
+		out = append(out, started{ID: p.ID, Host: p.Host, Job: j.ID})
+	}
+	writeJSON(w, 200, map[string]interface{}{"started": out, "count": len(out)})
+}
+
 func (a *App) handleAction(w http.ResponseWriter, r *http.Request) {
 	p := a.store.Get(r.PathValue("id"))
 	if p == nil {

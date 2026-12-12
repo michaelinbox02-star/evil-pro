@@ -125,6 +125,7 @@ async function viewServers() {
   var d = await API.get('/api/profiles');
   S.profiles = d.profiles;
   setHeader(TITLES.servers[0], TITLES.servers[1],
+    '<button class="btn sm" data-act="update-all">' + ico('refresh') + ' Update all</button>' +
     '<button class="btn sm" data-act="refresh">Refresh</button><button class="btn sm primary" data-act="new">+ Add server</button>');
   if (!d.profiles.length) return '<div class="empty"><div class="big">▤</div>No servers yet. Click <b>Add server</b> and enter the VPS IP + root password - the panel installs everything for you.</div>';
   var h = '<div class="grid cards">';
@@ -435,6 +436,13 @@ var ACTIONS = {
     run(async function () { closeModal(); var r = await API.post('/api/profiles/' + id + '/install', o); jobModal(r.job); });
   },
   update: function (id) { run(async function () { var r = await API.post('/api/profiles/' + id + '/update'); jobModal(r.job); }); },
+  'update-all': function () {
+    run(async function () {
+      var r = await API.post('/api/profiles/update-all');
+      toast('Updating ' + r.count + ' server(s)', 'ok');
+      setTimeout(load, 1200);
+    });
+  },
   start: function (id) { run(async function () { var r = await API.post('/api/profiles/' + id + '/action', { action: 'start' }); jobModal(r.job); }); },
   stop: function (id) { run(async function () { var r = await API.post('/api/profiles/' + id + '/action', { action: 'stop' }); jobModal(r.job); }); },
   restart: function (id) { run(async function () { var r = await API.post('/api/profiles/' + id + '/action', { action: 'restart' }); jobModal(r.job); }); },
