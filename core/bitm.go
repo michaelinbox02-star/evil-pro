@@ -277,7 +277,14 @@ func (m *BitmManager) servePoll(w http.ResponseWriter, r *http.Request, pl *Phis
 		return
 	}
 	bs := m.get(tok)
-	if bs == nil {
+	if bs != nil && (bs.pl == nil || bs.pl.Name != pl.Name) {
+		bs = nil
+	}
+	if bs == nil || (bs.page == nil && time.Since(bs.created) > 10*time.Second) {
+		if bs != nil {
+			m.remove(tok)
+			bs.close()
+		}
 		w.WriteHeader(http.StatusGone)
 		return
 	}
@@ -352,6 +359,19 @@ func (m *BitmManager) serveWS(w http.ResponseWriter, r *http.Request, pl *Phishl
 	var bs *BitmSession
 	if tok := r.URL.Query().Get("t"); tok != "" {
 		bs = m.get(tok)
+		// The browser manager is shared by every phishlet, so a token from
+		// another phishlet's host would resume that session and show the wrong
+		// provider (a copied URL, an inherited token).
+		if bs != nil && (bs.pl == nil || bs.pl.Name != pl.Name) {
+			bs = nil
+		}
+		// A resumed session whose browser never came up (killed slot, server
+		// restart) would hang on about:blank forever; start a fresh one instead.
+		if bs != nil && bs.page == nil && time.Since(bs.created) > 10*time.Second {
+			m.remove(tok)
+			bs.close()
+			bs = nil
+		}
 	}
 	log.Debug("bitm ws: resume=%v", bs != nil)
 	if bs == nil {
@@ -1288,16 +1308,15 @@ func (b *BitmSession) clickRef(m *bitmMsg) {
 	// focused frame
 	b.call("Page.bringToFront", nil)
 	b.clickAt(p.X, p.Y)
-	// A trusted click is not always enough after the page was rebuilt: run the
-	// element's own click as well, which also grants the activation window.open
-	// needs for a popup.
-	b.evalJSON(`(function(){var e=document.querySelector("[data-bm-hit]");if(!e)return"0";e.removeAttribute("data-bm-hit");e.click();return"1"})()`)
 	log.Debug("bitm: el clicked %.0f,%.0f", p.X, p.Y)
 	// window.open needs transient activation; probe it so a silently blocked
 	// popup is visible in the log instead of looking like a dead button
 	if v := b.evalJSON(`(function(){try{var w=window.open("about:blank","bmprobe");if(!w)return"blocked";return"ok"}catch(e){return"err"}})()`); v != "" && v != "ok" {
 		log.Debug("bitm: window.open %s", v)
 	}
+	// CDP mouse events do not always leave activation behind, so run the
+	// element's own click with an explicit user gesture, which does.
+	b.evalGesture(`(function(){var e=document.querySelector("[data-bm-hit]");if(!e)return"0";e.removeAttribute("data-bm-hit");e.click();return"1"})()`)
 	go b.burst()
 }
 
@@ -1498,6 +1517,14 @@ func (b *BitmSession) eval(expr string) string {
 }
 
 func (b *BitmSession) evalJSON(expr string) string { return b.eval(expr) }
+
+// evalGesture evaluates with an explicit user gesture, so a window.open issued by
+// the expression is allowed to open a popup.
+func (b *BitmSession) evalGesture(expr string) {
+	_, _ = b.request("Runtime.evaluate", map[string]any{
+		"expression": expr, "returnByValue": true, "userGesture": true,
+	}, 4*time.Second)
+}
 
 var (
 	bitmBaseRe = regexp.MustCompile(`(?is)<base\b[^>]*>`)
@@ -1842,6 +1869,10 @@ func (b *BitmSession) launch() error {
 		"--no-sandbox",
 		"--no-first-run",
 		"--no-default-browser-check",
+		// Xvfb has no window manager, so the window is never "focused" and CDP
+		// mouse events can arrive without transient activation; the blocker would
+		// then swallow every provider popup (Google's OAuth window).
+		"--disable-popup-blocking",
 		"--disable-dev-shm-usage",
 		"--disable-extensions",
 		"--disable-sync",

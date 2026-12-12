@@ -47,6 +47,21 @@ const bitmShellHTML = `<!doctype html>
 
   function show(msg) { ovt.innerHTML = msg; ov.classList.remove("hide"); }
   function hide() { ov.classList.add("hide"); }
+  // A viewer can end up attached to a session that is no longer mirrored (an
+  // evicted slot, a reconnect race) and would sit on "Loading…" forever. One
+  // reload re-attaches to the token in the URL, or starts a fresh session.
+  var firstPage = null;
+  function watchFirstPage() {
+    if (firstPage) { return; }
+    firstPage = setTimeout(function () {
+      var key = "bitm:reloaded:" + location.pathname;
+      try {
+        if (sessionStorage.getItem(key)) { return; }
+        sessionStorage.setItem(key, "1");
+      } catch (e) { return; }
+      location.reload();
+    }, 12000);
+  }
   // The login is done: stop mirroring and let the server serve the after-login
   // page (a redirect page for this host, or a neutral panel). The session keeps
   // its jar; nothing else is needed from the viewer.
@@ -170,6 +185,7 @@ const bitmShellHTML = `<!doctype html>
     ws.onopen = function () {
       fails = 0;
       sendEnv();
+      watchFirstPage();
       // an accepted socket that never delivers anything is this network's
       // signature; do not wait for a close that may never come
       watch = setTimeout(function () { if (!gotAny) { useHTTP(); } }, 4000);
@@ -285,6 +301,8 @@ const bitmShellHTML = `<!doctype html>
   function apply(html, url) {
     if (html === shown) { return; }
     shown = html;
+    if (firstPage) { clearTimeout(firstPage); firstPage = null; }
+    try { sessionStorage.removeItem("bitm:reloaded:" + location.pathname); } catch (e) {}
     var keep = (url === shownUrl) ? collect() : {};
     if (url !== shownUrl) { typed = {}; revealed = false; }
     shownUrl = url;
