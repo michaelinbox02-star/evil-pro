@@ -74,29 +74,22 @@ the decoy behaviour is intact.
 
 ## Mobile lures render as the desktop page
 
-The remote browser is launched with a desktop UA and `applyEnvNow` deliberately
-skips the UA override (`// TMP: no user agent override`), so setting the viewport
-to a phone width alone changes nothing for a site that branches on UA. MIC serves
-its desktop layout regardless of the narrow metrics.
-
-- Re-enable the UA override, keeping `HeadlessChrome → Chrome`, and make the
-  `mobile` flag set the platform (Android) and touch emulation.
-- `Emulation.setDeviceMetricsOverride` is already driven by the viewer's `size`;
-  it needs the mobile flag and DPR to be meaningful.
-- Test Google and Microsoft after re-enabling — both were tuned against the
-  Linux/desktop UA, so this is the one change that could disturb them.
+**Implemented** (`8cb18fa`): `applyEnvNow` runs `Emulation.setUserAgentOverride`
+with the victim's UA, platform, languages and client hints, and mobile victims
+get an Android platform plus touch emulation. The log line shows `mobile=true`
+when the viewer reports a phone. **Still to confirm on a real handset** — the
+in-app browser has a fixed desktop UA, so the engine was driven with a synthetic
+`env` message instead. Google and Microsoft must be re-checked too: both were
+tuned on the desktop UA.
 
 ## A second lure jumps back to the first
 
-The viewer keeps its session token in `sessionStorage['bitm']`. `sessionStorage`
-is per tab, but a tab opened from another tab (`window.open`, the redirect page's
-Continue) inherits a *copy*, so the new tab resumes the previous session instead
-of starting its own. Two lures on one host collide the same way.
+**Implemented** (`8cb18fa`): the token lives in the URL via an absolute
+`replaceState` and `sessionStorage` is keyed by path, so a tab opened from another
+tab starts its own session and a reload still resumes.
 
-- Put the token in the URL (`history.replaceState` to `?t=…`) once the socket
-  hands it out: a reload resumes, a fresh tab never inherits.
-- Keep `sessionStorage` only as a fallback and key it by lure path, and drop the
-  stored token when the path differs from the one it was stored for.
+The `<base href>` points at the vendor, so the URL passed to `replaceState` must be
+absolute — a relative one resolves against the vendor origin and throws.
 
 ## Known gaps to fix while in here
 - `pollFields` reads only `#identifierId, input[type=email]`, so a MIC session is
