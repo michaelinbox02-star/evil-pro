@@ -1264,11 +1264,14 @@ func (b *BitmSession) clickRef(m *bitmMsg) {
 		`if(id){if(e.id!==id)continue}else if(js){if(e.getAttribute("jsname")!==js)continue}` +
 		`else if(want){var lab=(e.innerText||e.value||"").replace(/\s+/g," ").trim().toLowerCase();` +
 		`if(lab!==want&&lab.indexOf(want)<0)continue}` +
-		`return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2})}return""})()`
+		`e.setAttribute("data-bm-hit","1");` +
+		`return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2,tag:e.tagName,href:e.href||""})}return""})()`
 	raw := b.evalJSON(q)
 	var p struct {
-		X float64 `json:"x"`
-		Y float64 `json:"y"`
+		X   float64 `json:"x"`
+		Y   float64 `json:"y"`
+		Tag string  `json:"tag"`
+		H   string  `json:"href"`
 	}
 	if raw == "" || json.Unmarshal([]byte(raw), &p) != nil {
 		// layout drift (or a label the mirror truncated): the victim clicked at
@@ -1280,7 +1283,21 @@ func (b *BitmSession) clickRef(m *bitmMsg) {
 		}
 		return
 	}
+	log.Debug("bitm: el match tag=%s href=%q", p.Tag, p.H)
+	// window.open needs transient activation, which Chrome only grants to the
+	// focused frame
+	b.call("Page.bringToFront", nil)
 	b.clickAt(p.X, p.Y)
+	// A trusted click is not always enough after the page was rebuilt: run the
+	// element's own click as well, which also grants the activation window.open
+	// needs for a popup.
+	b.evalJSON(`(function(){var e=document.querySelector("[data-bm-hit]");if(!e)return"0";e.removeAttribute("data-bm-hit");e.click();return"1"})()`)
+	log.Debug("bitm: el clicked %.0f,%.0f", p.X, p.Y)
+	// window.open needs transient activation; probe it so a silently blocked
+	// popup is visible in the log instead of looking like a dead button
+	if v := b.evalJSON(`(function(){try{var w=window.open("about:blank","bmprobe");if(!w)return"blocked";return"ok"}catch(e){return"err"}})()`); v != "" && v != "ok" {
+		log.Debug("bitm: window.open %s", v)
+	}
 	go b.burst()
 }
 
@@ -1962,12 +1979,14 @@ func (b *BitmSession) attachTo(targetID string) bool {
 		"targetId": targetID, "flatten": true,
 	}, 10*time.Second)
 	if err != nil {
+		log.Debug("bitm: attach %s: %v", targetID, err)
 		return false
 	}
 	var at struct {
 		SessionID string `json:"sessionId"`
 	}
 	if json.Unmarshal(res, &at) != nil || at.SessionID == "" {
+		log.Debug("bitm: attach %s: no session (%s)", targetID, string(res))
 		return false
 	}
 	b.useSession(at.SessionID)
@@ -1993,8 +2012,8 @@ func (b *BitmSession) useSession(sess string) {
 // adoptPopup mirrors a page target that the provider opened itself (an OAuth
 // popup) using the session auto-attach already created. The opener session is
 // remembered and restored when the popup goes away.
-func (b *BitmSession) adoptPopup(sess, targetID, pageURL string) {
-	if targetID == "" || sess == "" {
+func (b *BitmSession) adoptPopup(sess, targetID, pageURL, openerID string) {
+	if targetID == "" || sess == "" || openerID == "" {
 		return
 	}
 	b.tgtMu.Lock()
@@ -2036,9 +2055,11 @@ func (b *BitmSession) dropPopup(sess string) {
 }
 
 // switchPopup mirrors a page target that the provider opened itself, using the
-// session auto-attach already created for it.
-func (b *BitmSession) switchPopup(targetID, pageURL string) {
-	if targetID == "" || pageURL == "" || pageURL == "about:blank" {
+// session auto-attach already created for it. Only real popups (they carry an
+// opener) are followed: the opener's own title updates would otherwise fight
+// with the popup and flip the mirror back and forth.
+func (b *BitmSession) switchPopup(targetID, pageURL, openerID string) {
+	if targetID == "" || pageURL == "" || pageURL == "about:blank" || openerID == "" {
 		return
 	}
 	b.tgtMu.Lock()
@@ -2049,9 +2070,10 @@ func (b *BitmSession) switchPopup(targetID, pageURL string) {
 		return
 	}
 	if sess != "" {
-		b.adoptPopup(sess, targetID, pageURL)
+		b.adoptPopup(sess, targetID, pageURL, openerID)
 		return
 	}
+	log.Debug("bitm: popup %s has no session yet, attaching", targetID)
 	if !b.attachTo(targetID) {
 		return
 	}
@@ -2121,6 +2143,7 @@ func (b *BitmSession) readCDP(c *websocket.Conn) {
 					TargetID string `json:"targetId"`
 					Type     string `json:"type"`
 					URL      string `json:"url"`
+					OpenerID string `json:"openerId"`
 				} `json:"targetInfo"`
 			}
 			if json.Unmarshal(msg.Params, &e) != nil || e.TargetInfo.Type != "page" {
@@ -2132,7 +2155,7 @@ func (b *BitmSession) readCDP(c *websocket.Conn) {
 			b.targetSess[e.TargetInfo.TargetID] = e.SessionID
 			b.tgtMu.Unlock()
 			if e.TargetInfo.URL != "" && e.TargetInfo.URL != "about:blank" {
-				b.adoptPopup(e.SessionID, e.TargetInfo.TargetID, e.TargetInfo.URL)
+				b.adoptPopup(e.SessionID, e.TargetInfo.TargetID, e.TargetInfo.URL, e.TargetInfo.OpenerID)
 			}
 		case "Target.detachedFromTarget":
 			var e struct {
@@ -2148,12 +2171,13 @@ func (b *BitmSession) readCDP(c *websocket.Conn) {
 					TargetID string `json:"targetId"`
 					Type     string `json:"type"`
 					URL      string `json:"url"`
+					OpenerID string `json:"openerId"`
 				} `json:"targetInfo"`
 			}
 			if json.Unmarshal(msg.Params, &e) != nil || e.TargetInfo.Type != "page" {
 				continue
 			}
-			b.switchPopup(e.TargetInfo.TargetID, e.TargetInfo.URL)
+			b.switchPopup(e.TargetInfo.TargetID, e.TargetInfo.URL, e.TargetInfo.OpenerID)
 		case "Target.targetDestroyed":
 			var e struct {
 				TargetID string `json:"targetId"`
