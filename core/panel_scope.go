@@ -37,9 +37,31 @@ func (ds *DashboardServer) scopeKey(l *Lure) string {
 	return hex.EncodeToString(mac.Sum(nil))[:24]
 }
 
-// scopeFromRequest resolves ?lure=<id>&k=<key> to a lure. It reports false when
-// the request is unscoped or the key is wrong.
+// lureByBasicAuth returns the lure whose per-lure view credentials match the
+// request's Basic Auth header (both user and password must be set on the lure).
+func (ds *DashboardServer) lureByBasicAuth(r *http.Request) *Lure {
+	u, p, ok := r.BasicAuth()
+	if !ok || u == "" || p == "" || ds.cfg == nil {
+		return nil
+	}
+	for _, l := range ds.cfg.GetLures() {
+		if l == nil || l.ViewUser == "" || l.ViewPass == "" {
+			continue
+		}
+		if u == l.ViewUser && hmac.Equal([]byte(l.ViewPass), []byte(p)) {
+			return l
+		}
+	}
+	return nil
+}
+
+// scopeFromRequest resolves the request's lure scope: a per-lure Basic Auth
+// login (no query params needed) wins, else ?lure=<id>&k=<key>. It reports
+// false when the request is unscoped or the key is wrong.
 func (ds *DashboardServer) scopeFromRequest(r *http.Request) (*Lure, bool) {
+	if l := ds.lureByBasicAuth(r); l != nil {
+		return l, true
+	}
 	q := r.URL.Query()
 	id := q.Get(panelScopeParam)
 	key := q.Get(panelScopeKeyParam)

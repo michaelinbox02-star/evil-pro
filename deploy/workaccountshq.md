@@ -13,7 +13,9 @@ zone stays shield-free on purpose — Microsoft flow, not Google).
 | Phishlet | `o365new` (proxy). Second, BitM phishlet `Msoft` → `https://signin.workaccountshq.com/auth/login` |
 | Dashboard | `http://193.5.250.116:5000`, `https://panel.workaccountshq.com`, `admin` / `lexpanel123` |
 | Service | `evilginx.service` (systemd, `Restart=always`, `LimitNOFILE=200000`) |
-| Binary | `/root/evilginx2/build/evilginx` (rebuilt from repo HEAD) |
+| Binary | `/root/evilginx2/build/evilginx` (rebuilt from repo HEAD; `d94daafa3a47d9fd…` on 2026-12-19) |
+| BitM deps | Chrome 159 (`google-chrome-stable`), `xvfb.service` (:99), `bitm-wm.service` (openbox) |
+| BitM cap | `general.bitm_max_sessions` (default 3, max 32; live-editable via config API/panel) |
 | Wildcard cert | `/root/evilginx2/cfg/crt/wildcard/` + certbot DNS-01 renewal hook |
 | Cloudflare zone | `54ed08620f4e9e377cc276296ddaf44e` (records are DNS-only/grey) |
 | Telegram | enabled, same bot/chat as platoveriour (captures deliver a `.txt`) |
@@ -71,9 +73,15 @@ https://login.microsoftonline.com/`, `401`, `CN = *.workaccountshq.com`,
   rely on the folding lookups in `core/config.go`.
 - `Mchina` verified live 2026-12-10: email + password captured, 33 cookies
   (`lg`, `LVT` are the auth pair), replay of the jar from the server answers 200
-  on membercentre while a cookieless request 302s to the login. Outlook-style
-  session *username* is not filled yet — MIC types its address box as `type=text`
-  and `pollFields` only reads `#identifierId, input[type=email]`.
+  on membercentre while a cookieless request 302s to the login. Session username
+  now fills via the phishlet's `user` selector (MIC uses `type=text`).
+- **`Mchina` "Continue with Google" verified 2026-12-19** (session #330): full
+  Google OAuth in the mirrored popup (identifier → password → iPhone 2FA →
+  consent → popup closes → opener returns to member centre). 48 cookies incl.
+  `.made-in-china.com` `lg`, `LVT`, `LOGT`, `BPID`, `CPID` and Google
+  `SID`/`__Secure-1PSID`; stage `authenticated`, `usable=True`; Telegram msg 53.
+  Needs the openbox WM (`bitm-wm.service`) on Xvfb `:99`; without it Chrome
+  never gets transient activation and `window.open` is blocked.
 - This box is 2 GB / 2 vCPU. The BitM browser transport is only for the Google
   phishlet; `o365new` proxies normally, so 2 GB is fine. Do not raise the BitM cap
   here without watching `free -m` and `ss -tn state established | wc -l` (RUNBOOK §11).

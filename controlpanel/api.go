@@ -167,7 +167,7 @@ func (a *App) runBuild(j *Job) error {
 		}
 		j.logf("building linux/%s → %s", t.arch, t.out)
 		_ = os.MkdirAll(filepath.Dir(t.out), 0o755)
-		cmd := exec.Command("go", "build", "-mod=mod", "-o", t.out, ".")
+		cmd := exec.Command("go", "build", "-mod=vendor", "-o", t.out, ".")
 		cmd.Dir = set.RepoDir
 		cmd.Env = append(buildEnv(), "GOOS=linux", "GOARCH="+t.arch, "CGO_ENABLED=0")
 		out, err := cmd.CombinedOutput()
@@ -211,6 +211,85 @@ func (a *App) handleCFVerify(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------------------
 // profiles
 // ---------------------------------------------------------------------------
+
+// localPhishletsMeta lists the phishlet YAML files in the repo and flags BitM
+// profiles so the deploy form can default the browser-deps switch correctly.
+func (a *App) localPhishletsMeta() []map[string]interface{} {
+	dir := filepath.Join(a.store.Settings().RepoDir, "phishlets")
+	out := []map[string]interface{}{}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".yaml") {
+			continue
+		}
+		name := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
+		bitm := false
+		if raw, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil {
+			for _, line := range strings.Split(string(raw), "\n") {
+				l := strings.TrimSpace(line)
+				if strings.HasPrefix(l, "bitm:") && strings.Contains(strings.ToLower(l), "true") {
+					bitm = true
+					break
+				}
+			}
+		}
+		out = append(out, map[string]interface{}{"name": name, "bitm": bitm})
+	}
+	return out
+}
+
+func (a *App) handleLocalPhishlets(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]interface{}{"phishlets": a.localPhishletsMeta()})
+}
+
+// handleProfileVersion compares the server's binary with the local build.
+func (a *App) handleProfileVersion(w http.ResponseWriter, r *http.Request) {
+	p := a.store.Get(r.PathValue("id"))
+	if p == nil {
+		jsonErr(w, 404, "profile not found")
+		return
+	}
+	writeJSON(w, 200, a.serverVersion(p))
+}
+
+// handleQuickDeploy creates a profile and starts the install job from one form.
+func (a *App) handleQuickDeploy(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Profile
+		Opts InstallOpts `json:"opts"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		jsonErr(w, 400, "invalid body")
+		return
+	}
+	p := b.Profile
+	if strings.TrimSpace(p.Host) == "" {
+		jsonErr(w, 400, "host is required")
+		return
+	}
+	if strings.TrimSpace(p.Domain) == "" {
+		jsonErr(w, 400, "domain is required")
+		return
+	}
+	if strings.TrimSpace(p.Phishlet) == "" {
+		jsonErr(w, 400, "phishlet is required")
+		return
+	}
+	if p.DashboardPass == "" {
+		p.DashboardPass = rndHex(6)
+	}
+	p.Name = strings.TrimSpace(p.Name)
+	saved, err := a.store.Upsert(&p)
+	if err != nil {
+		jsonErr(w, 500, err.Error())
+		return
+	}
+	j := a.StartInstall(saved, b.Opts)
+	writeJSON(w, 200, map[string]interface{}{"profile": saved, "job": j.ID})
+}
 
 func (a *App) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]interface{}{"profiles": a.store.List()})

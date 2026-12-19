@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -65,11 +67,128 @@ func (j *Job) snack() (string, string, []string, map[string]string) {
 // ---------------------------------------------------------------------------
 
 type InstallOpts struct {
-	Fresh    bool `json:"fresh"`     // overwrite config.json / lures
-	WithCF   bool `json:"with_cf"`   // create DNS records via Cloudflare
-	WithCert bool `json:"with_cert"` // issue a wildcard cert via DNS-01
-	Telegram bool `json:"telegram"`  // write telegram creds into config
-	Harden   bool `json:"harden"`    // firewall + disable systemd-resolved
+	Fresh    bool   `json:"fresh"`     // overwrite config.json / lures
+	WithCF   bool   `json:"with_cf"`   // create DNS records via Cloudflare
+	WithCert bool   `json:"with_cert"` // issue a wildcard cert via DNS-01 (legacy)
+	CertMode string `json:"cert_mode"` // "autocert" | "wildcard" (empty = legacy WithCert)
+	BitM     bool   `json:"bitm"`      // install Chrome + Xvfb + openbox units
+	Telegram bool   `json:"telegram"`  // write telegram creds into config
+	Harden   bool   `json:"harden"`    // firewall, free port 53, sysctl/sshd/swap
+}
+
+// wantsWildcard reports whether the install should issue a wildcard cert via
+// Cloudflare DNS-01 rather than relying on per-host autocert.
+func (o InstallOpts) wantsWildcard() bool {
+	if o.CertMode != "" {
+		return o.CertMode == "wildcard"
+	}
+	return o.WithCert
+}
+
+// sha256Hex returns the lowercase hex digest of data.
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func fileSHA256(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return sha256Hex(b), nil
+}
+
+// bitmDepsSystemdUnits are the two small units a BitM box needs besides Chrome:
+// a virtual display and a window manager so popups can take focus (without a
+// WM, headful Chrome never gets transient activation and window.open is blocked).
+const xvfbUnit = `[Unit]
+Description=Virtual X display for browser sessions
+[Service]
+ExecStart=/usr/bin/Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp
+Restart=always
+[Install]
+WantedBy=multi-user.target
+`
+
+const bitmWMUnit = `[Unit]
+Description=Window manager for the BitM virtual display (:99)
+After=xvfb.service
+Requires=xvfb.service
+
+[Service]
+Environment=DISPLAY=:99
+ExecStart=/usr/bin/openbox --sm-disable
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+`
+
+// setupBitmDeps installs Chrome, Xvfb and openbox and enables the display units.
+// The engine automatically uses DISPLAY=:99 when /tmp/.X11-unix/X99 exists
+// (unless BITM_HEADLESS is set), so no service env override is needed.
+func (a *App) setupBitmDeps(j *Job, c *SSH, arch string) error {
+	j.log("── bitm browser dependencies")
+	if _, err := jrun(j, c, "DEBIAN_FRONTEND=noninteractive apt-get install -y xvfb openbox"); err != nil {
+		j.logf("warning: xvfb/openbox install failed: %v", err)
+	}
+	chromeOK, _ := c.Run("command -v google-chrome-stable >/dev/null 2>&1 && echo yes")
+	if strings.TrimSpace(chromeOK) != "yes" {
+		deb := "/tmp/google-chrome-stable_current_amd64.deb"
+		if strings.Contains(arch, "aarch64") || strings.Contains(arch, "arm64") {
+			deb = "/tmp/google-chrome-stable_current_arm64.deb"
+		}
+		cmd := fmt.Sprintf("wget -q -O %s https://dl.google.com/linux/direct/google-chrome-stable_current_%s.deb && DEBIAN_FRONTEND=noninteractive apt-get install -y %s",
+			shq(deb), map[bool]string{true: "arm64", false: "amd64"}[strings.Contains(arch, "aarch64") || strings.Contains(arch, "arm64")], shq(deb))
+		if _, err := jrun(j, c, cmd); err != nil {
+			j.logf("warning: Chrome install failed: %v", err)
+		} else {
+			jrun(j, c, "rm -f "+shq(deb))
+		}
+	}
+	if err := c.Upload([]byte(xvfbUnit), "/etc/systemd/system/xvfb.service", 0o644); err != nil {
+		return err
+	}
+	if err := c.Upload([]byte(bitmWMUnit), "/etc/systemd/system/bitm-wm.service", 0o644); err != nil {
+		return err
+	}
+	jrun(j, c, "systemctl daemon-reload")
+	jrun(j, c, "systemctl enable --now xvfb")
+	jrun(j, c, "systemctl enable --now bitm-wm")
+	if out, _ := c.Run("command -v google-chrome-stable || command -v chromium || true"); strings.TrimSpace(out) != "" {
+		j.logf("chrome: %s", strings.TrimSpace(out))
+	}
+	return nil
+}
+
+// applyHardening applies the host hardening set in one idempotent pass: sysctl
+// limits, sshd connection limits, a 2 GB swapfile when none exists, and ufw.
+func (a *App) applyHardening(j *Job, c *SSH, isApt bool) {
+	j.log("── hardening (sysctl, sshd, swap, firewall)")
+	sysctl := "fs.file-max = 500000\nnet.core.somaxconn = 8192\nnet.ipv4.tcp_fin_timeout = 15\nnet.ipv4.tcp_max_syn_backlog = 8192\nvm.swappiness = 10\n"
+	if err := c.Upload([]byte(sysctl), "/etc/sysctl.d/99-evilpro.conf", 0o644); err == nil {
+		jrun(j, c, "sysctl --system >/dev/null 2>&1 || true")
+	}
+	sshd := "MaxStartups 30:50:200\nPerSourceMaxStartups 12\n"
+	if err := c.Upload([]byte(sshd), "/etc/ssh/sshd_config.d/99-evilpro.conf", 0o644); err == nil {
+		jrun(j, c, "systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true")
+	}
+	// swapfile: only create when nothing is swapped and there is room on disk
+	swapCmd := "if [ -z \"$(swapon --show --noheadings 2>/dev/null)\" ] && [ ! -f /swapfile ]; then fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none; chmod 600 /swapfile; mkswap /swapfile >/dev/null; swapon /swapfile; grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab; fi"
+	if out, err := jrun(j, c, swapCmd); err != nil {
+		j.logf("warning: swap setup failed: %v", out)
+	}
+	if isApt {
+		for _, r := range []string{"22/tcp", "53/udp", "80/tcp", "443/tcp", "5000/tcp"} {
+			jrun(j, c, "ufw allow "+r)
+		}
+		jrun(j, c, "ufw allow out to 149.154.160.0/20")
+		jrun(j, c, "ufw allow out to 91.108.4.0/22")
+		jrun(j, c, "ufw allow out to 91.108.56.0/22")
+		jrun(j, c, "ufw --force enable")
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -198,7 +317,7 @@ func (a *App) resolveBinary(arch string) (string, error) {
 	}
 	_ = os.MkdirAll(filepath.Dir(out), 0o755)
 
-	cmd := exec.Command("go", "build", "-mod=mod", "-o", out, ".")
+	cmd := exec.Command("go", "build", "-mod=vendor", "-o", out, ".")
 	cmd.Dir = set.RepoDir
 	cmd.Env = append(buildEnv(), "GOOS=linux", "GOARCH="+goarch, "CGO_ENABLED=0")
 	o, err := cmd.CombinedOutput()
@@ -348,12 +467,13 @@ func (a *App) runInstall(j *Job, p *Profile, opts InstallOpts) error {
 
 	// packages ----------------------------------------------------------------
 	j.log("── packages")
+	wildcard := opts.wantsWildcard()
 	if isApt {
 		if _, err := jrun(j, c, "DEBIAN_FRONTEND=noninteractive apt-get update -y"); err != nil {
 			return err
 		}
 		pkgs := "curl wget ca-certificates dnsutils ufw"
-		if opts.WithCert {
+		if wildcard {
 			pkgs += " certbot python3-certbot-dns-cloudflare"
 		}
 		if _, err := jrun(j, c, "DEBIAN_FRONTEND=noninteractive apt-get install -y "+pkgs); err != nil {
@@ -361,6 +481,11 @@ func (a *App) runInstall(j *Job, p *Profile, opts InstallOpts) error {
 		}
 	} else {
 		if _, err := jrun(j, c, "dnf install -y curl ca-certificates bind-utils firewalld"); err != nil {
+			return err
+		}
+	}
+	if opts.BitM {
+		if err := a.setupBitmDeps(j, c, pr.Arch); err != nil {
 			return err
 		}
 	}
@@ -467,26 +592,21 @@ func (a *App) runInstall(j *Job, p *Profile, opts InstallOpts) error {
 		if err := a.setupCF(j, p, ip); err != nil {
 			j.logf("warning: DNS step failed: %v", err)
 		}
-		if opts.WithCert {
+	}
+	if wildcard {
+		if p.CFToken != "" {
 			j.log("── wildcard certificate (DNS-01)")
 			if err := a.setupWildcardCert(j, c, p); err != nil {
 				j.logf("warning: wildcard cert failed, falling back to autocert: %v", err)
 			}
+		} else {
+			j.log("warning: wildcard cert requested but no Cloudflare token - falling back to autocert")
 		}
 	}
 
-	// firewall ----------------------------------------------------------------
+	// hardening bundle (firewall, sysctl, sshd, swap) ------------------------
 	if opts.Harden {
-		j.log("── firewall")
-		if isApt {
-			for _, r := range []string{"22/tcp", "53/udp", "80/tcp", "443/tcp", "5000/tcp"} {
-				jrun(j, c, "ufw allow "+r)
-			}
-			jrun(j, c, "ufw allow out to 149.154.160.0/20")
-			jrun(j, c, "ufw allow out to 91.108.4.0/22")
-			jrun(j, c, "ufw allow out to 91.108.56.0/22")
-			jrun(j, c, "ufw --force enable")
-		}
+		a.applyHardening(j, c, isApt)
 	}
 
 	// geoip -------------------------------------------------------------------
@@ -515,6 +635,10 @@ func (a *App) runInstall(j *Job, p *Profile, opts InstallOpts) error {
 
 	return a.verify(j, c, p, dir)
 }
+// runUpdate pushes the local binary to a server with guards: upload to a
+// staging path, verify the SHA-256 on the box, clear stale writers (ETXTBSY),
+// keep a .bak copy, swap safely, health-check, and roll back if the service
+// does not come back active.
 func (a *App) runUpdate(j *Job, p *Profile) error {
 	j.logf("updating binary on %s", p.Host)
 	c, err := dial(p, func(fp string) { a.pinHostKey(p.ID, fp) })
@@ -534,19 +658,135 @@ func (a *App) runUpdate(j *Job, p *Profile) error {
 	if err != nil {
 		return err
 	}
-	j.logf("uploading %.1f MB → %s/build/evilginx", float64(len(bin))/1024/1024, p.InstallDir)
-	if err := c.Upload(bin, p.InstallDir+"/build/evilginx", 0o755); err != nil {
+	localHash := sha256Hex(bin)
+	dir := p.InstallDir
+	live := dir + "/build/evilginx"
+	staged := dir + "/build/evilginx.new"
+
+	remoteHash := ""
+	if out, err := c.Run("sha256sum " + shq(live) + " 2>/dev/null | awk '{print $1}'"); err == nil {
+		remoteHash = strings.TrimSpace(out)
+	}
+	if remoteHash == localHash {
+		j.logf("remote binary already matches local build (%s) - no upload needed", localHash[:12])
+		a.ensureConfig(j, c, p)
+		if _, err := jrun(j, c, "systemctl is-active evilginx"); err != nil {
+			return err
+		}
+		return a.verify(j, c, p, dir)
+	}
+	if remoteHash != "" {
+		j.logf("remote %s → local %s", remoteHash[:12], localHash[:12])
+	}
+
+	j.logf("uploading %.1f MB → %s", float64(len(bin))/1024/1024, staged)
+	if err := c.Upload(bin, staged, 0o755); err != nil {
 		return err
 	}
+	got, _ := c.Run("sha256sum " + shq(staged) + " 2>/dev/null | awk '{print $1}'")
+	if strings.TrimSpace(got) != localHash {
+		return fmt.Errorf("upload hash mismatch: box has %q, expected %s", strings.TrimSpace(got), localHash)
+	}
+	j.logf("hash verified on box: %s", localHash[:12])
+	// an aborted upload can leave an sftp-server holding the file open; the
+	// service then loops on ETXTBSY (status=203/EXEC) after the swap
+	jrun(j, c, "fuser "+shq(staged)+" 2>/dev/null | xargs -r kill -9 || true")
+
+	// back up the running binary, stop the service, edit config while stopped
+	jrun(j, c, fmt.Sprintf("cp -a %s %s 2>/dev/null || true", shq(live), shq(dir+"/build/evilginx.bak")))
+	jrun(j, c, "systemctl stop evilginx || true")
+	jrun(j, c, "pkill -9 -x chrome || true")
 	a.ensureConfig(j, c, p)
 	a.syncCredsFromServer(p)
-	if _, err := jrun(j, c, "systemctl restart evilginx"); err != nil {
+
+	// swap: recreate the file instead of overwriting a busy inode
+	swap := fmt.Sprintf("rm -f %s %s && cp %s %s && mv %s %s && chmod +x %s",
+		shq(live), shq(dir+"/build/evilginx.tmp"), shq(staged), shq(dir+"/build/evilginx.tmp"),
+		shq(dir+"/build/evilginx.tmp"), shq(live), shq(live))
+	if _, err := jrun(j, c, swap); err != nil {
 		return err
 	}
-	if _, err := jrun(j, c, "systemctl is-active evilginx"); err != nil {
+	if _, err := jrun(j, c, "systemctl start evilginx"); err != nil {
 		return err
 	}
-	return a.verify(j, c, p, p.InstallDir)
+
+	healthy := false
+	for i := 0; i < 10; i++ {
+		time.Sleep(900 * time.Millisecond)
+		out, _ := c.Run("systemctl is-active evilginx")
+		if strings.TrimSpace(out) == "active" {
+			healthy = true
+			break
+		}
+	}
+	if !healthy {
+		j.log("health check failed - rolling back to build/evilginx.bak")
+		out, _ := c.Run("journalctl -u evilginx -n 15 --no-pager -o cat")
+		for _, l := range tailLines(out, 10) {
+			j.log("  " + l)
+		}
+		rb := fmt.Sprintf("cp -a %s %s && mv %s %s && chmod +x %s && systemctl start evilginx || true",
+			shq(dir+"/build/evilginx.bak"), shq(dir+"/build/evilginx.tmp"),
+			shq(dir+"/build/evilginx.tmp"), shq(live), shq(live))
+		jrun(j, c, rb)
+		time.Sleep(1200 * time.Millisecond)
+		if st, _ := c.Run("systemctl is-active evilginx"); strings.TrimSpace(st) != "active" {
+			return fmt.Errorf("evilginx failed health check and rollback did not restore it")
+		}
+		return fmt.Errorf("evilginx failed health check after update; rolled back to previous binary")
+	}
+	jrun(j, c, "rm -f "+shq(staged))
+	return a.verify(j, c, p, dir)
+}
+
+// versionInfo compares a server's installed binary with the local build.
+type versionInfo struct {
+	LocalPath     string `json:"local_path"`
+	LocalHash     string `json:"local_hash"`
+	RemoteHash    string `json:"remote_hash"`
+	Match         bool   `json:"match"`
+	RemoteVersion string `json:"remote_version"`
+	Service       string `json:"service"`
+	Error         string `json:"error"`
+}
+
+func (a *App) serverVersion(p *Profile) versionInfo {
+	vi := versionInfo{}
+	c, err := dial(p, func(fp string) { a.pinHostKey(p.ID, fp) })
+	if err != nil {
+		vi.Error = classifySSH(err)
+		return vi
+	}
+	defer c.Close()
+	pr, err := c.Probe()
+	if err != nil {
+		vi.Error = err.Error()
+		return vi
+	}
+	arch := "amd64"
+	if strings.Contains(pr.Arch, "aarch64") || strings.Contains(pr.Arch, "arm64") {
+		arch = "arm64"
+	}
+	for _, cand := range a.binaryCandidates(arch) {
+		if fileExists(cand) {
+			if h, err := fileSHA256(cand); err == nil {
+				vi.LocalPath = cand
+				vi.LocalHash = h
+				break
+			}
+		}
+	}
+	if out, err := c.Run("sha256sum " + shq(p.InstallDir+"/build/evilginx") + " 2>/dev/null | awk '{print $1}'"); err == nil {
+		vi.RemoteHash = strings.TrimSpace(out)
+	}
+	if out, _ := c.Run(p.InstallDir + "/build/evilginx -v 2>/dev/null | head -1"); out != "" {
+		vi.RemoteVersion = strings.TrimSpace(out)
+	}
+	if out, _ := c.Run("systemctl is-active evilginx"); out != "" {
+		vi.Service = strings.TrimSpace(out)
+	}
+	vi.Match = vi.LocalHash != "" && vi.LocalHash == vi.RemoteHash
+	return vi
 }
 
 func (a *App) runAction(j *Job, p *Profile, action string) error {

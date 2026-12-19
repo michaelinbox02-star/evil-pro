@@ -325,6 +325,18 @@ function closeModal() { $('#modal').classList.remove('open'); }
 
 /* ---------------- actions ---------------- */
 function run(fn) { (async function () { try { await fn(); } catch (e) { toast(e.message || String(e), 'err'); } })(); }
+// scopeURL appends the page's lure/k scope to a URL opened outside API.get
+// (window.open does not run the API helper); Basic-Auth scoped viewers send
+// the header themselves and need no query params.
+function scopeURL(path) {
+  try {
+    var q = new URLSearchParams(location.search);
+    if (q.get('lure') && q.get('k')) {
+      path += (path.indexOf('?') < 0 ? '?' : '&') + 'lure=' + encodeURIComponent(q.get('lure')) + '&k=' + encodeURIComponent(q.get('k'));
+    }
+  } catch (e) {}
+  return path;
+}
 var ACTIONS = {
   refresh: function () { S.stats = null; render(); },
   'drawer-close': closeDrawer,
@@ -337,10 +349,10 @@ var ACTIONS = {
   logout: function () { run(async function () { await API.post('/api/v1/logout'); location.href = '/login'; }); },
   copy: function (id, el) { copy(el.getAttribute('data-copy')); },
   pg: function (id) { S.pageNum += (id === 'next' ? 1 : -1); render(); },
-  export: function (id) { window.open('/api/v1/sessions/export?format=' + id); },
+  export: function (id) { window.open(scopeURL('/api/v1/sessions/export?format=' + id)); },
   sess: function (id) { run(function () { return openSession(id); }); },
   'sess-del': function (id) { if (confirm('Delete session #' + id + '?')) run(async function () { await API.del('/api/v1/sessions/' + id); toast('Deleted', 'ok'); closeDrawer(); render(); }); },
-  'sess-export': function (id) { window.open('/api/v1/sessions/' + id + '/cookies'); },
+  'sess-export': function (id) { window.open(scopeURL('/api/v1/sessions/' + id + '/cookies')); },
   inject: function (id) { run(function () { return inject(id); }); },
   inj: function (mode, el) {
     if (el && el.getAttribute('data-mode')) mode = el.getAttribute('data-mode');

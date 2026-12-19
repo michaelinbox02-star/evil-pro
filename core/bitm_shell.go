@@ -152,7 +152,7 @@ const bitmShellHTML = `<!doctype html>
     var q = token
       ? "t=" + encodeURIComponent(token) + "&since=" + seq
       : "p=" + encodeURIComponent(location.pathname + location.search);
-    fetch(ORIGIN + "/__bitm/poll?" + q + "&" + envQuery(), { cache: "no-store" }).then(function (r) {
+    fetch(ORIGIN + "/__bitm/poll?" + q + "&h=" + encodeURIComponent(location.hostname) + "&" + envQuery(), { cache: "no-store" }).then(function (r) {
       if (r.status === 204) { return null; }
       if (r.status === 410) { token = null; seq = 0; return null; }
       if (r.status !== 200) { return null; }
@@ -178,7 +178,8 @@ const bitmShellHTML = `<!doctype html>
 
   function connect() {
     var proto = location.protocol === "https:" ? "wss://" : "ws://";
-    var q = "?p=" + encodeURIComponent(location.pathname + location.search);
+    var q = "?p=" + encodeURIComponent(location.pathname + location.search) +
+      "&h=" + encodeURIComponent(location.hostname);
     if (token) { q += "&t=" + encodeURIComponent(token); }
     ws = new WebSocket(proto + wsHost + "/__bitm/ws" + q);
     ws.binaryType = "arraybuffer";

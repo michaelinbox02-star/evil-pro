@@ -20,6 +20,8 @@ import (
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v2"
+
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 	"github.com/kgretzky/evilginx2/database"
 	"github.com/kgretzky/evilginx2/log"
@@ -219,6 +221,9 @@ func (ds *DashboardServer) handleOverview(w http.ResponseWriter, r *http.Request
 		return
 	}
 	sessions := ds.cachedSessions()
+	if l, ok := ds.scopeFromRequest(r); ok {
+		sessions = ds.scopedSessionList(l, sessions)
+	}
 
 	withTokens := 0
 	authenticated := 0
@@ -597,6 +602,9 @@ func (ds *DashboardServer) handleSessionsExport(w http.ResponseWriter, r *http.R
 		return
 	}
 	sessions := ds.cachedSessions()
+	if l, ok := ds.scopeFromRequest(r); ok {
+		sessions = ds.scopedSessionList(l, sessions)
+	}
 	sort.Slice(sessions, func(i, j int) bool { return sessions[i].CreateTime > sessions[j].CreateTime })
 
 	format := r.URL.Query().Get("format")
@@ -745,6 +753,7 @@ func (ds *DashboardServer) phishletDTO(name string, pl *Phishlet) map[string]int
 		"template":     pl.isTemplate,
 		"parent":       pl.ParentName,
 		"enabled":      ds.cfg.IsSiteEnabled(name),
+		"bitm":         pl.Bitm,
 		"hidden":       ds.cfg.IsSiteHidden(name),
 		"hostname":     hostname,
 		"unauth_url":   unauth,
@@ -956,6 +965,274 @@ func (ds *DashboardServer) handlePhishletYAML(w http.ResponseWriter, r *http.Req
 	writeJSON(w, 200, map[string]string{"name": name, "yaml": string(data)})
 }
 
+// bitmProfileDTO returns the BitM provider profile declared in the phishlet,
+// plus the Google-shaped defaults so the editor can show what an empty field
+// falls back to.
+func (ds *DashboardServer) bitmProfileDTO(pl *Phishlet) map[string]interface{} {
+	sels := map[string][]string{}
+	for _, k := range []string{"user", "pass", "next", "otp"} {
+		if v := pl.bitmSelectors[k]; len(v) > 0 {
+			sels[k] = append([]string(nil), v...)
+		}
+	}
+	auto := []map[string]interface{}{}
+	for _, r := range pl.bitmAuto {
+		item := map[string]interface{}{"delay": r.Delay}
+		if r.Text != nil {
+			item["text"] = strings.TrimPrefix(r.Text.String(), "(?i)")
+		}
+		if r.URL != nil {
+			item["url"] = strings.TrimPrefix(r.URL.String(), "(?i)")
+		}
+		if r.Click != nil {
+			item["click"] = strings.TrimPrefix(r.Click.String(), "(?i)")
+		}
+		auto = append(auto, item)
+	}
+	defaults := map[string][]string{
+		"user": {"#identifierId", "input[type=email]"},
+		"pass": {"input[type=password]"},
+		"next": {"#identifierNext", "#passwordNext"},
+		"otp":  {"input[name=otp]", "input[type=tel][maxlength='6']"},
+	}
+	return map[string]interface{}{
+		"bitm":           pl.Bitm,
+		"selectors":      sels,
+		"defaults":       defaults,
+		"cookie_urls":    append([]string{}, pl.bitmCookieURLs...),
+		"auth_cookies":   append([]string{}, pl.bitmAuthCookies...),
+		"cookie_domains": append([]string{}, pl.bitmCookieDomains...),
+		"auto":           auto,
+		"done_url":       pl.bitmDoneURL,
+	}
+}
+
+func (ds *DashboardServer) handlePhishletBitmGet(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	pl, err := ds.cfg.GetPhishlet(name)
+	if err != nil {
+		jsonErr(w, 404, err.Error())
+		return
+	}
+	writeJSON(w, 200, ds.bitmProfileDTO(pl))
+}
+
+type bitmProfileSave struct {
+	Bitm          bool                `json:"bitm"`
+	Selectors     map[string][]string `json:"selectors"`
+	CookieURLs    []string            `json:"cookie_urls"`
+	AuthCookies   []string            `json:"auth_cookies"`
+	CookieDomains []string            `json:"cookie_domains"`
+	Auto          []struct {
+		Text  string `json:"text"`
+		URL   string `json:"url"`
+		Click string `json:"click"`
+		Delay int    `json:"delay"`
+	} `json:"auto"`
+	DoneURL string `json:"done_url"`
+}
+
+func yamlMapSet(ms yaml.MapSlice, key string, val interface{}) yaml.MapSlice {
+	for i := range ms {
+		if fmt.Sprint(ms[i].Key) == key {
+			if val == nil {
+				return append(ms[:i], ms[i+1:]...)
+			}
+			ms[i].Value = val
+			return ms
+		}
+	}
+	if val == nil {
+		return ms
+	}
+	return append(ms, yaml.MapItem{Key: key, Value: val})
+}
+
+// savePhishletYAML validates YAML by parsing it into a temporary file, then
+// swaps it in and reloads the phishlet. Parse errors come back to the caller
+// verbatim so the editor can show the engine's own message.
+func (ds *DashboardServer) savePhishletYAML(name string, pl *Phishlet, data []byte) (*Phishlet, error) {
+	if strings.TrimSpace(string(data)) == "" {
+		return nil, fmt.Errorf("YAML is empty")
+	}
+	tmp := pl.Path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return nil, err
+	}
+	newPl, err := NewPhishlet(name, tmp, nil, ds.cfg)
+	if err != nil {
+		_ = os.Remove(tmp)
+		return nil, fmt.Errorf("failed to parse phishlet YAML: %v", err)
+	}
+	if err := os.Rename(tmp, pl.Path); err != nil {
+		_ = os.Remove(tmp)
+		return nil, err
+	}
+	newPl.Path = pl.Path
+	if err := ds.cfg.ReloadPhishlet(name, newPl); err != nil {
+		return nil, err
+	}
+	if ds.cfg.IsSiteEnabled(name) {
+		ds.cfg.refreshActiveHostnames()
+		ds.manageCerts(false)
+	}
+	return newPl, nil
+}
+
+func (ds *DashboardServer) handlePhishletYAMLSave(w http.ResponseWriter, r *http.Request) {
+	ds.opMu.Lock()
+	defer ds.opMu.Unlock()
+	name := r.PathValue("name")
+	pl, err := ds.cfg.GetPhishlet(name)
+	if err != nil {
+		jsonErr(w, 404, err.Error())
+		return
+	}
+	if pl.ParentName != "" {
+		jsonErr(w, 400, "cannot edit a child phishlet - edit its parent instead")
+		return
+	}
+	var payload struct {
+		YAML string `json:"yaml"`
+	}
+	if err := readJSON(r, &payload); err != nil {
+		jsonErr(w, 400, "invalid body")
+		return
+	}
+	newPl, err := ds.savePhishletYAML(name, pl, []byte(payload.YAML))
+	if err != nil {
+		jsonErr(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]interface{}{
+		"name": name, "yaml": payload.YAML, "phishlet": ds.phishletDTO(name, newPl),
+		"bitm": ds.bitmProfileDTO(newPl),
+	})
+}
+
+func (ds *DashboardServer) handlePhishletBitmSet(w http.ResponseWriter, r *http.Request) {
+	ds.opMu.Lock()
+	defer ds.opMu.Unlock()
+	name := r.PathValue("name")
+	pl, err := ds.cfg.GetPhishlet(name)
+	if err != nil {
+		jsonErr(w, 404, err.Error())
+		return
+	}
+	if pl.ParentName != "" {
+		jsonErr(w, 400, "cannot edit a child phishlet - edit its parent instead")
+		return
+	}
+	var in bitmProfileSave
+	if err := readJSON(r, &in); err != nil {
+		jsonErr(w, 400, "invalid body")
+		return
+	}
+	// validate regexes and URLs before touching the file
+	checkRe := func(s string) error {
+		if strings.TrimSpace(s) == "" {
+			return nil
+		}
+		_, err := regexp.Compile("(?i)" + s)
+		return err
+	}
+	for i, a := range in.Auto {
+		if strings.TrimSpace(a.Click) == "" {
+			jsonErr(w, 400, fmt.Sprintf("auto rule %d: click pattern is required", i+1))
+			return
+		}
+		if strings.TrimSpace(a.Text) == "" && strings.TrimSpace(a.URL) == "" {
+			jsonErr(w, 400, fmt.Sprintf("auto rule %d: text or url pattern is required", i+1))
+			return
+		}
+		for label, pat := range map[string]string{"text": a.Text, "url": a.URL, "click": a.Click} {
+			if err := checkRe(pat); err != nil {
+				jsonErr(w, 400, fmt.Sprintf("auto rule %d: invalid %s regex: %v", i+1, label, err))
+				return
+			}
+		}
+	}
+	if u := strings.TrimSpace(in.DoneURL); u != "" && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+		jsonErr(w, 400, "done url must start with http:// or https://")
+		return
+	}
+	raw, err := os.ReadFile(pl.Path)
+	if err != nil {
+		jsonErr(w, 500, err.Error())
+		return
+	}
+	var doc yaml.MapSlice
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		jsonErr(w, 400, "phishlet YAML is not valid: "+err.Error())
+		return
+	}
+	doc = yamlMapSet(doc, "bitm", in.Bitm)
+	sel := yaml.MapSlice{}
+	for _, k := range []string{"user", "pass", "next", "otp"} {
+		vals := cleanStrings(in.Selectors[k])
+		if len(vals) > 0 {
+			sel = append(sel, yaml.MapItem{Key: k, Value: vals})
+		}
+	}
+	if len(sel) > 0 {
+		doc = yamlMapSet(doc, "bitm_selectors", sel)
+	} else {
+		doc = yamlMapSet(doc, "bitm_selectors", nil)
+	}
+	setList := func(key string, vals []string) {
+		vals = cleanStrings(vals)
+		if len(vals) > 0 {
+			doc = yamlMapSet(doc, key, vals)
+		} else {
+			doc = yamlMapSet(doc, key, nil)
+		}
+	}
+	setList("bitm_cookie_urls", in.CookieURLs)
+	setList("bitm_auth_cookies", in.AuthCookies)
+	setList("bitm_cookie_domains", in.CookieDomains)
+	auto := []yaml.MapSlice{}
+	for _, a := range in.Auto {
+		rule := yaml.MapSlice{}
+		if strings.TrimSpace(a.Text) != "" {
+			rule = append(rule, yaml.MapItem{Key: "text", Value: strings.TrimSpace(a.Text)})
+		}
+		if strings.TrimSpace(a.URL) != "" {
+			rule = append(rule, yaml.MapItem{Key: "url", Value: strings.TrimSpace(a.URL)})
+		}
+		rule = append(rule, yaml.MapItem{Key: "click", Value: strings.TrimSpace(a.Click)})
+		d := a.Delay
+		if d <= 0 {
+			d = 600
+		}
+		rule = append(rule, yaml.MapItem{Key: "delay", Value: d})
+		auto = append(auto, rule)
+	}
+	if len(auto) > 0 {
+		doc = yamlMapSet(doc, "bitm_auto", auto)
+	} else {
+		doc = yamlMapSet(doc, "bitm_auto", nil)
+	}
+	done := strings.TrimSpace(in.DoneURL)
+	if done != "" {
+		doc = yamlMapSet(doc, "bitm_done_url", done)
+	} else {
+		doc = yamlMapSet(doc, "bitm_done_url", nil)
+	}
+	out, err := yaml.Marshal(doc)
+	if err != nil {
+		jsonErr(w, 500, err.Error())
+		return
+	}
+	newPl, err := ds.savePhishletYAML(name, pl, out)
+	if err != nil {
+		jsonErr(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]interface{}{
+		"bitm": ds.bitmProfileDTO(newPl), "phishlet": ds.phishletDTO(name, newPl),
+	})
+}
+
 func (ds *DashboardServer) handlePhishletHosts(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	pl, err := ds.cfg.GetPhishlet(name)
@@ -1028,6 +1305,8 @@ func (ds *DashboardServer) lureDTO(i int, l *Lure) map[string]interface{} {
 		"active_days":     l.ActiveDays,
 		"active_tz":       l.ActiveTZ,
 		"login_prompt":    l.LoginPrompt,
+		"view_user":       l.ViewUser,
+		"view_pass":       l.ViewPass,
 		"og_title":        l.OgTitle,
 		"og_desc":         l.OgDescription,
 		"og_image":        l.OgImageUrl,
@@ -1273,6 +1552,10 @@ func (ds *DashboardServer) handleLureEdit(w http.ResponseWriter, r *http.Request
 			}
 		}
 		l.ActiveTZ = val
+	case "view_user":
+		l.ViewUser = strings.TrimSpace(val)
+	case "view_pass":
+		l.ViewPass = val
 	default:
 		jsonErr(w, 400, "unknown field: "+payload.Field)
 		return
@@ -2113,6 +2396,7 @@ func (ds *DashboardServer) handleConfigGet(w http.ResponseWriter, r *http.Reques
 			"turnstile_site_key": c.GetTurnstileSiteKey(),
 			"turnstile_set":      c.GetTurnstileSecretKey() != "",
 			"front":              c.GetFront(),
+			"bitm_max_sessions":  c.GetBitmMaxSessions(),
 		},
 		"telegram": map[string]interface{}{
 			"chatid":     c.GetTelegramChatID(),
@@ -2267,6 +2551,17 @@ func (ds *DashboardServer) applyConfig(key, value string) error {
 		c.SetProxyUsername(value)
 	case "proxy_password":
 		c.SetProxyPassword(value)
+	case "bitm_max_sessions":
+		n, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil || n < 0 || n > 32 {
+			return fmt.Errorf("bitm_max_sessions must be 0-32 (0 = default 3)")
+		}
+		c.SetBitmMaxSessions(n)
+		if ds.hp != nil && ds.hp.bitm != nil {
+			ds.hp.bitm.mu.Lock()
+			ds.hp.bitm.max = c.GetBitmMaxSessions()
+			ds.hp.bitm.mu.Unlock()
+		}
 	case "proxy_enabled":
 		enabled := parseBool(value)
 		if ds.hp != nil {

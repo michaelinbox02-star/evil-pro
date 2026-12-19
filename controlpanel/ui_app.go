@@ -125,9 +125,11 @@ async function viewServers() {
   var d = await API.get('/api/profiles');
   S.profiles = d.profiles;
   setHeader(TITLES.servers[0], TITLES.servers[1],
+    '<button class="btn sm" data-act="quick-deploy">' + ico('plus') + ' Quick deploy</button>' +
     '<button class="btn sm" data-act="update-all">' + ico('refresh') + ' Update all</button>' +
     '<button class="btn sm" data-act="refresh">Refresh</button><button class="btn sm primary" data-act="new">+ Add server</button>');
-  if (!d.profiles.length) return '<div class="empty"><div class="big">▤</div>No servers yet. Click <b>Add server</b> and enter the VPS IP + root password - the panel installs everything for you.</div>';
+  if (!d.profiles.length) return '<div class="empty"><div class="big">▤</div>No servers yet. Click <b>Quick deploy</b> and fill one form (VPS IP, password, domain, phishlet, cert mode) - the panel installs everything for you. <b>Add server</b> saves a profile without installing.</div>';
+  setTimeout(mgLoadVersions, 60);
   var h = '<div class="grid cards">';
   d.profiles.forEach(function (p) {
     h += '<div class="card">' +
@@ -138,6 +140,7 @@ async function viewServers() {
           '<span class="k">Lure</span><span class="v">' + (p.domain ? 'https://login.' + esc(p.domain) + '/auth/login' : '-') + '</span>' +
           '<span class="k">Last check</span><span class="v">' + ago(p.last_seen) + '</span>' +
           (p.version ? '<span class="k">Version</span><span class="v">' + esc(p.version) + '</span>' : '') +
+          '<span class="k">Build</span><span class="v" id="ver-' + p.id + '"><span class="dim">checking…</span></span>' +
           (p.last_error ? '<span class="k">Error</span><span class="v" style="color:var(--err)">' + esc(p.last_error) + '</span>' : '') +
         '</div>' +
         '<div class="actions mt14">' +
@@ -299,15 +302,110 @@ function collectProfile() {
 
 /* ---------------- install modal + job log ---------------- */
 
-function deployModal(p) {
+function deployModal(p, isBitm) {
+  var certDefault = (p.use_wildcard && p.cf_token) ? 'wildcard' : 'autocert';
   openModal('Deploy to ' + esc(p.name),
     '<div class="field"><label>Full domain</label><input value="' + esc(p.domain || '') + '" disabled><span class="hint">set the domain in Edit if empty</span></div>' +
-    '<label class="switch mb14"><input type="checkbox" id="oHarden" checked><span class="track"></span><span class="muted">Harden host (ufw, free port 53)</span></label>' +
+    '<label class="switch mb14"><input type="checkbox" id="oHarden" checked><span class="track"></span><span class="muted">Harden host (ufw, free port 53, sysctl/sshd limits, 2 GB swap)</span></label>' +
     '<label class="switch mb14"><input type="checkbox" id="oFresh"' + (p.last_status ? '' : ' checked') + '><span class="track"></span><span class="muted">Overwrite config.json (fresh install)</span></label>' +
     '<label class="switch mb14"><input type="checkbox" id="oCF"' + (p.cf_token ? ' checked' : '') + '><span class="track"></span><span class="muted">Create DNS records via Cloudflare</span></label>' +
-    '<label class="switch mb14"><input type="checkbox" id="oCert"' + (p.use_wildcard && p.cf_token ? ' checked' : '') + '><span class="track"></span><span class="muted">Issue wildcard certificate (DNS-01)</span></label>' +
+    '<div class="field"><label>Certificate mode</label><select id="oCertMode">' +
+      '<option value="autocert"' + (certDefault === 'autocert' ? ' selected' : '') + '>autocert - per-host ACME on demand (no Cloudflare token needed)</option>' +
+      '<option value="wildcard"' + (certDefault === 'wildcard' ? ' selected' : '') + '>wildcard - issue *.domain via Cloudflare DNS-01 (needs token)</option>' +
+    '</select></div>' +
+    '<label class="switch mb14"><input type="checkbox" id="oBitm"' + (isBitm ? ' checked' : '') + '><span class="track"></span><span class="muted">Install BitM browser deps (Chrome, Xvfb :99, openbox window manager)</span></label>' +
     '<label class="switch mb14"><input type="checkbox" id="oTg"' + (p.telegram_token ? ' checked' : '') + '><span class="track"></span><span class="muted">Write Telegram credentials</span></label>' +
     '<div class="actions"><button class="btn primary" data-act="run-install" data-id="' + p.id + '">Install now</button></div>');
+}
+
+/* ---------------- version diff to local build ---------------- */
+function mgShortHash(h) { return h ? String(h).slice(0, 12) : ''; }
+async function mgLocalPhishlets() {
+  try { var d = await API.get('/api/phishlets/local'); return d.phishlets || []; } catch (e) { return []; }
+}
+async function mgLoadVersions() {
+  var ps = (S.profiles || []).slice();
+  await Promise.all(ps.map(function (p) {
+    return API.get('/api/profiles/' + p.id + '/version').then(function (v) {
+      var el = document.getElementById('ver-' + p.id);
+      if (!el) return;
+      if (v.error && !v.remote_hash) { el.innerHTML = '<span class="dim">' + esc(v.error) + '</span>'; return; }
+      if (v.match) {
+        el.innerHTML = '<span class="badge ok">up to date</span> <span class="mono dim">' + esc(mgShortHash(v.remote_hash)) + '</span>';
+      } else {
+        el.innerHTML = '<span class="badge warn">update available</span> <span class="mono dim">' + esc(mgShortHash(v.remote_hash) || 'none') + ' → ' + esc(mgShortHash(v.local_hash) || 'no local build') + '</span>';
+      }
+    }).catch(function () {});
+  }));
+}
+
+/* ---------------- update all progress ---------------- */
+var uaTimer = null;
+function updateAllModal(list) {
+  clearInterval(uaTimer);
+  var rows = list.map(function (x, i) {
+    return '<tr><td class="mono">' + esc(x.host) + '</td><td id="ua-' + i + '"><span class="badge warn">running</span></td><td class="hint" id="uae-' + i + '"></td></tr>';
+  }).join('');
+  openModal('Update all servers',
+    '<div class="hint mb14">Uploading the local build to ' + list.length + ' server(s): hash verified on the box, ETXTBSY-safe swap, rollback to .bak on a failed health check.</div>' +
+    '<table><thead><tr><th>Server</th><th>Status</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>', true);
+  var st = list.map(function () { return 'running'; });
+  function doneAll() { return st.every(function (s) { return s !== 'running'; }); }
+  function refreshVersions() { if (doneAll()) { clearInterval(uaTimer); uaTimer = null; mgLoadVersions(); } }
+  function tick() {
+    list.forEach(function (x, i) {
+      if (st[i] !== 'running') return;
+      API.get('/api/jobs/' + x.job).then(function (j) {
+        if (j.status === 'running') return;
+        st[i] = j.status;
+        var el = document.getElementById('ua-' + i);
+        var ee = document.getElementById('uae-' + i);
+        if (j.status === 'done') { if (el) el.innerHTML = '<span class="badge ok">done</span>'; }
+        else { if (el) el.innerHTML = '<span class="badge err">error</span>'; if (ee) ee.textContent = j.err || 'failed'; }
+        refreshVersions();
+      }).catch(function (e) {
+        st[i] = 'error';
+        var el = document.getElementById('ua-' + i), ee = document.getElementById('uae-' + i);
+        if (el) el.innerHTML = '<span class="badge err">error</span>';
+        if (ee) ee.textContent = e.message || String(e);
+        refreshVersions();
+      });
+    });
+  }
+  uaTimer = setInterval(tick, 1200);
+  tick();
+}
+
+/* ---------------- one-form quick deploy ---------------- */
+async function quickDeployModal() {
+  var meta = await mgLocalPhishlets();
+  if (!meta.length) meta = [{ name: 'o365new', bitm: false }];
+  var opts = meta.map(function (x) { return '<option value="' + esc(x.name) + '" data-bitm="' + (x.bitm ? '1' : '0') + '">' + esc(x.name) + (x.bitm ? ' (BitM)' : '') + '</option>'; }).join('');
+  var firstBitm = !!(meta[0] && meta[0].bitm);
+  openModal('Quick deploy · new VPS',
+    '<div class="row"><div class="field" style="flex:2"><label>Host / IP</label><input id="qdHost" placeholder="203.0.113.10"></div>' +
+    '<div class="field" style="max-width:100px"><label>SSH port</label><input id="qdPort" type="number" value="22"></div>' +
+    '<div class="field" style="max-width:120px"><label>User</label><input id="qdUser" value="root"></div></div>' +
+    '<div class="row"><div class="field"><label>Root password</label><input id="qdPass" type="password"></div>' +
+    '<div class="field"><label>Name (optional)</label><input id="qdName" placeholder="e.g. server-eu"></div></div>' +
+    '<div class="row"><div class="field"><label>Base domain</label><input id="qdDomain" placeholder="yoursite.com"></div>' +
+    '<div class="field"><label>Phishlet</label><select id="qdPhishlet">' + opts + '</select></div></div>' +
+    '<div class="field"><label>Cloudflare API token (optional)</label><input id="qdCF" type="password" placeholder="Zone:DNS:Edit - needed for wildcard cert or auto DNS"><span class="hint">also enables auto A records for apex + wildcard when checked below</span></div>' +
+    '<div class="row"><div class="field"><label>Certificate mode</label><select id="qdCert">' +
+      '<option value="autocert">autocert (per-host ACME)</option><option value="wildcard">wildcard via Cloudflare DNS-01</option>' +
+    '</select></div>' +
+    '<div class="field" style="max-width:220px"><label>Dashboard subdomain</label><input id="qdDash" value="panel"></div></div>' +
+    '<label class="switch mb14"><input type="checkbox" id="qdHarden" checked><span class="track"></span><span class="muted">Harden host (ufw, free port 53, sysctl/sshd, 2 GB swap)</span></label>' +
+    '<label class="switch mb14"><input type="checkbox" id="qdBitm"' + (firstBitm ? ' checked' : '') + '><span class="track"></span><span class="muted">Install BitM browser deps (Chrome, Xvfb :99, openbox)</span></label>' +
+    '<label class="switch mb14"><input type="checkbox" id="qdFresh" checked><span class="track"></span><span class="muted">Fresh config.json</span></label>' +
+    '<label class="switch mb14"><input type="checkbox" id="qdCFDNS"><span class="track"></span><span class="muted">Create DNS records via Cloudflare (needs token)</span></label>' +
+    '<div class="actions"><button class="btn primary" data-act="run-quick">Deploy &amp; verify</button></div>');
+  var sel = document.getElementById('qdPhishlet');
+  if (sel) sel.onchange = function () {
+    var o = sel.options[sel.selectedIndex];
+    var c = document.getElementById('qdBitm');
+    if (c && o) c.checked = o.getAttribute('data-bitm') === '1';
+  };
 }
 
 function jobModal(jobID) {
@@ -430,17 +528,58 @@ var ACTIONS = {
   'save-profile': function () { run(async function () { var p = collectProfile(); var s = await API.post('/api/profiles', p); toast('saved', 'ok'); closeDrawer(); S.profiles = (await API.get('/api/profiles')).profiles; render(); if (!p.id) editProfile(s); }); },
   del: function (id) { if (confirm('Delete this server from the panel? (the VPS is not touched)')) run(async function () { await API.del('/api/profiles/' + id); toast('deleted', 'ok'); render(); }); },
 
-  deploy: function (id) { var p = S.profiles.find(function (x) { return x.id === id; }); deployModal(p); },
+  deploy: function (id) {
+    run(async function () {
+      var p = S.profiles.find(function (x) { return x.id === id; });
+      var meta = await mgLocalPhishlets();
+      var isB = meta.some(function (x) { return x.name === p.phishlet && x.bitm; });
+      deployModal(p, isB);
+    });
+  },
   'run-install': function (id) {
-    var o = { harden: $('#oHarden').checked, fresh: $('#oFresh').checked, with_cf: $('#oCF').checked, with_cert: $('#oCert').checked, telegram: $('#oTg').checked };
+    var certMode = (document.getElementById('oCertMode') || {}).value || 'autocert';
+    var o = {
+      harden: $('#oHarden').checked, fresh: $('#oFresh').checked, with_cf: $('#oCF').checked,
+      with_cert: certMode === 'wildcard', cert_mode: certMode,
+      bitm: $('#oBitm').checked, telegram: $('#oTg').checked
+    };
     run(async function () { closeModal(); var r = await API.post('/api/profiles/' + id + '/install', o); jobModal(r.job); });
   },
   update: function (id) { run(async function () { var r = await API.post('/api/profiles/' + id + '/update'); jobModal(r.job); }); },
   'update-all': function () {
     run(async function () {
       var r = await API.post('/api/profiles/update-all');
-      toast('Updating ' + r.count + ' server(s)', 'ok');
-      setTimeout(load, 1200);
+      if (!r.count) { toast('No updatable servers', 'err'); return; }
+      updateAllModal(r.started);
+    });
+  },
+  'quick-deploy': function () { run(function () { return quickDeployModal(); }); },
+  'run-quick': function () {
+    function v(id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }
+    function c(id) { var e = document.getElementById(id); return !!(e && e.checked); }
+    function raw(id) { var e = document.getElementById(id); return e ? e.value : ''; }
+    var certMode = v('qdCert') || 'autocert';
+    var cf = v('qdCF');
+    var host = v('qdHost'), domain = v('qdDomain');
+    if (!host) { toast('Host/IP is required', 'err'); return; }
+    if (!domain) { toast('Base domain is required', 'err'); return; }
+    var body = {
+      name: v('qdName'), host: host, port: parseInt(v('qdPort') || '22', 10), user: v('qdUser') || 'root',
+      auth_type: 'password', password: raw('qdPass'),
+      domain: domain, phishlet: v('qdPhishlet'),
+      dashboard_sub: v('qdDash') || 'panel', dashboard_user: 'admin',
+      cf_token: cf, use_wildcard: certMode === 'wildcard',
+      cert_email: 'admin@' + domain,
+      opts: {
+        fresh: c('qdFresh'), harden: c('qdHarden'), with_cf: c('qdCFDNS'), with_cert: certMode === 'wildcard',
+        cert_mode: certMode, bitm: c('qdBitm')
+      }
+    };
+    run(async function () {
+      var r = await API.post('/api/quick-deploy', body);
+      closeModal();
+      toast('deploying ' + host + '…', 'info');
+      jobModal(r.job);
     });
   },
   start: function (id) { run(async function () { var r = await API.post('/api/profiles/' + id + '/action', { action: 'start' }); jobModal(r.job); }); },

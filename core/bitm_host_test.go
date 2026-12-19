@@ -41,3 +41,45 @@ func TestBitmPhishletFor(t *testing.T) {
 		t.Errorf("unknown domain must not resolve: %v", pl)
 	}
 }
+
+// Two BitM phishlets on one domain share bitm.<domain>; the shell's own host
+// (?h=) must pick the right profile instead of a random map entry.
+func TestBitmRequestPhishletUsesShellHost(t *testing.T) {
+	cfg := &Config{
+		phishlets: map[string]*Phishlet{
+			"Msoft": {
+				Name: "Msoft",
+				Bitm: true,
+				proxyHosts: []ProxyHost{
+					{phish_subdomain: "signin", orig_subdomain: "login", domain: "microsoftonline.com"},
+				},
+			},
+			"Mchina": {
+				Name: "Mchina",
+				Bitm: true,
+				proxyHosts: []ProxyHost{
+					{phish_subdomain: "mch", orig_subdomain: "login", domain: "made-in-china.com"},
+				},
+			},
+		},
+		phishletConfig: map[string]*PhishletConfig{
+			"Msoft":  {Hostname: "example.com", Enabled: true},
+			"Mchina": {Hostname: "example.com", Enabled: true},
+		},
+	}
+	p := &HttpProxy{cfg: cfg}
+	fallback := cfg.phishlets["Msoft"]
+
+	if pl := p.bitmRequestPhishlet(fallback, "mch.example.com"); pl == nil || pl.Name != "Mchina" {
+		t.Fatalf("mch host must resolve to Mchina, got %v", pl)
+	}
+	if pl := p.bitmRequestPhishlet(fallback, "mch.example.com:443"); pl == nil || pl.Name != "Mchina" {
+		t.Fatalf("host with port must resolve to Mchina, got %v", pl)
+	}
+	if pl := p.bitmRequestPhishlet(fallback, "signin.example.com"); pl == nil || pl.Name != "Msoft" {
+		t.Fatalf("signin host must resolve to Msoft, got %v", pl)
+	}
+	if pl := p.bitmRequestPhishlet(fallback, ""); pl != fallback {
+		t.Fatalf("empty host must keep the fallback, got %v", pl)
+	}
+}

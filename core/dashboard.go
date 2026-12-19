@@ -175,6 +175,9 @@ func (ds *DashboardServer) buildMux() http.Handler {
 	api("GET", "/api/v1/phishlets", ds.handlePhishlets)
 	api("POST", "/api/v1/phishlets/refresh", ds.handlePhishletsRefresh)
 	api("GET", "/api/v1/phishlets/{name}/yaml", ds.handlePhishletYAML)
+	api("POST", "/api/v1/phishlets/{name}/yaml", ds.handlePhishletYAMLSave)
+	api("GET", "/api/v1/phishlets/{name}/bitm", ds.handlePhishletBitmGet)
+	api("POST", "/api/v1/phishlets/{name}/bitm", ds.handlePhishletBitmSet)
 	api("POST", "/api/v1/phishlets/{name}/enable", ds.handlePhishletEnable)
 	api("POST", "/api/v1/phishlets/{name}/disable", ds.handlePhishletDisable)
 	api("POST", "/api/v1/phishlets/{name}/hide", ds.handlePhishletHide)
@@ -254,7 +257,12 @@ func (ds *DashboardServer) auth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		// a lure-scoped view (buyer link) carries its own key
+		// a lure-scoped view: either a per-lure Basic Auth login or the
+		// buyer link's own lure+key pair
+		if ds.lureByBasicAuth(r) != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if _, ok := ds.scopeFromRequest(r); ok {
 			next.ServeHTTP(w, r)
 			return

@@ -2636,6 +2636,26 @@ func (p *HttpProxy) getPhishletByOrigHost(hostname string) *Phishlet {
 	return nil
 }
 
+// bitmRequestPhishlet resolves the phishlet from the shell's own host (?h=).
+// The transport host bitm.<domain> is ambiguous once several BitM phishlets
+// share a domain, so the viewer names the host it was served from.
+func (p *HttpProxy) bitmRequestPhishlet(fallback *Phishlet, shellHost string) *Phishlet {
+	h := strings.ToLower(strings.TrimSpace(shellHost))
+	if i := strings.IndexByte(h, ':'); i >= 0 {
+		h = h[:i]
+	}
+	if h == "" {
+		return fallback
+	}
+	if pl := p.getPhishletByPhishHost(h); pl != nil && pl.Bitm {
+		return pl
+	}
+	if pl := p.bitmPhishletFor(h); pl != nil && pl.Bitm {
+		return pl
+	}
+	return fallback
+}
+
 // bitmPhishletFor resolves the phishlet that a bitm host belongs to. Besides the
 // phishlet's own hosts it accepts bitm.<domain>, the direct transport host used
 // for the browser socket (Cloudflare's HTTP/2 upgrade path drops the origin leg).

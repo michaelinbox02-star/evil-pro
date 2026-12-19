@@ -53,6 +53,11 @@ type Lure struct {
 	// select_account). Empty means inherit. Returning-visitor lures want
 	// select_account, cold lures may want login.
 	LoginPrompt string `mapstructure:"login_prompt" json:"login_prompt" yaml:"login_prompt"`
+	// ViewUser/ViewPass make the dashboard answer HTTP Basic Auth with these
+	// credentials and show only this lure's sessions, so a buyer never needs a
+	// query key. Both must be set for the scope to apply.
+	ViewUser string `mapstructure:"view_user" json:"view_user" yaml:"view_user"`
+	ViewPass string `mapstructure:"view_pass" json:"view_pass" yaml:"view_pass"`
 }
 
 type SubPhishlet struct {
@@ -165,6 +170,9 @@ type GeneralConfig struct {
 	// through a Cloudflare Worker on the account's workers.dev domain. off
 	// (default) leaves today's subdomain links exactly as they are.
 	Front string `mapstructure:"front" json:"front" yaml:"front"`
+	// BitmMaxSessions caps concurrent BitM browsers (one Chrome per session,
+	// ~350-400 MB each). 0 means the built-in default of 3; tune per server RAM.
+	BitmMaxSessions int `mapstructure:"bitm_max_sessions" json:"bitm_max_sessions" yaml:"bitm_max_sessions"`
 }
 
 type Config struct {
@@ -200,6 +208,34 @@ const (
 )
 
 const DEFAULT_UNAUTH_URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
+// GetBitmMaxSessions returns the configured BitM browser cap, defaulting to 3.
+func (c *Config) GetBitmMaxSessions() int {
+	if c == nil || c.general == nil {
+		return bitmMaxSessions
+	}
+	n := c.general.BitmMaxSessions
+	if n <= 0 {
+		return bitmMaxSessions
+	}
+	if n > 32 {
+		return 32
+	}
+	return n
+}
+
+// SetBitmMaxSessions stores the BitM browser cap (0 resets to the default).
+func (c *Config) SetBitmMaxSessions(n int) {
+	if n < 0 {
+		n = 0
+	}
+	if n > 32 {
+		n = 32
+	}
+	c.general.BitmMaxSessions = n
+	c.cfg.Set("general.bitm_max_sessions", n)
+	c.cfg.WriteConfig()
+}
 
 func NewConfig(cfg_dir string, path string) (*Config, error) {
 	c := &Config{
