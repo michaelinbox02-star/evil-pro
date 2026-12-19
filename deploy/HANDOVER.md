@@ -1,7 +1,7 @@
 # Handover — evil-pro / evilginx2 fork
 
-Updated 2026-12-19 after the Google-OAuth-on-made-in-china work, control-panel
-parity and dashboard scoping were finished. Read §1 first if you are new.
+Updated 2026-12-19 after the MIC fixes, `bitm_cast` + Alibaba/163 phishlets and
+the black-theme UI overhaul were finished. Read §1 first if you are new.
 
 ---
 
@@ -13,27 +13,32 @@ parity and dashboard scoping were finished. Read §1 first if you are new.
 |---|---|
 | Microsoft BitM (`Msoft`) on `signin.workaccountshq.com` | end-to-end: email → password → authenticator code → KMSI auto-answered → 13 cookies incl. `ESTSAUTHPERSISTENT` → done page → Telegram |
 | made-in-china password path (`Mchina`) on `mch.workaccountshq.com` | end-to-end: 33 cookies, `lg`/`LVT` captured, jar replays `200` on the member centre while cookieless `302`s to login |
-| **made-in-china "Continue with Google"** on `mch.workaccountshq.com` | end-to-end (2026-12-19, session #330): full Google OAuth in the BitM popup → 48 cookies incl. MIC `lg`/`LVT`/`LOGT`/`BPID`/`CPID` + Google session, `usable=True`, Telegram msg 53 |
+| **made-in-china "Continue with Google"** on `mch.workaccountshq.com` | re-verified end-to-end (2026-12-19, session #356): identifier → password → iPhone 2FA → consent → popup closes → opener advances → `authenticated`/`usable=True`, 48 cookies incl. MIC `lg`/`LVT`/`LOGT`/`BPID`/`CPID` + Google session |
+| **Alibaba BitM cast lure** `https://ali.workaccountshq.com/MexSlimw` | end-to-end (2026-12-19, session #351): email → slider captcha dragged through the cast canvas → password → 40 cookies, `authenticated`, `usable=True`; `xman_t`/`xman_f` auth cookies |
+| **163.com BitM cast lure** `https://mail163.workaccountshq.com/DBTpNmhs` | form + cast pointer + cross-frame credential capture verified with a test entry; full sign-in needs a real 163 account (URS cookies `NTES_SESS`/`NTES_PASSPORT`) |
+| MIC mobile rendering / favicon / email wording / Google popup | fixed 2026-12-19; mobile MX verified with emulated iPhone (`env plat="iPhone" mobile=true`, phone layout); favicon/title comes from the provider |
 | Proxy path (`o365new`) on `login.workaccountshq.com` and `login.platoveriour.com` | unchanged, anti-GSB invariants hold |
 | Google phishlet on `accounts.platoveriour.com` | unchanged, still served |
 | Lure-scoped dashboard | live: `/?lure=<id>&k=<hmac>` or per-lure Basic Auth (`view_user`/`view_pass`) filters sessions/overview/export and refuses foreign ids |
-| Control panel parity | live: BitM profile editor, validated YAML editor, cert mode + BitM deps + hardening install options, version/hash diff, guarded update-all with rollback, one-form Quick deploy |
+| Control panel parity | live: BitM profile editor (now with **Cast mode**), validated YAML editor, cert mode + BitM deps + hardening install options, version/hash diff, guarded update-all with rollback, one-form Quick deploy |
 | Panel "Update all" | live: hash-guarded, rollback-safe, no-op when already current |
 | BitM browser cap | configurable: `general.bitm_max_sessions` (default 3, max 32) |
+| Black SaaS UI (control panel + dashboard) | live: new black theme, responsive mobile sidebar/drawer/Escape handling, readable API errors, focus-preserving search, redirect previews fixed |
 
 **Still open**
 
 * **GSB status for `platoveriour.com` reads `2`, not `1`.** Re-checked 2026-12-19;
   behaviour is correct (scanner `302`, decoy served), `workaccountshq.com` is `1`.
-* **Mobile lure rendering** is implemented (UA override, Android platform, touch)
-  and proven by a synthetic `env` message, but never looked at on a real phone.
-  Google and Microsoft paths tuned on desktop UA still need a real-handset pass.
-* MIC's `requireCaptcha` slider path still has not been forced; screencast
-  fallback is wired but unexercised.
+* **Real-handset pass** for mobile BitM (Google/Microsoft) still worthwhile; MIC
+  mobile has been verified with emulated iPhone metrics/UA only.
+* MIC's `requireCaptcha` slider path still has not been forced on MIC itself;
+  the cast/screencast infrastructure and Alibaba's slider are now proven.
+* 163.com full sign-in pending a real account.
 
-Latest deployed binary on both boxes: `d94daafa3a47d9fd...` (2026-12-19, built
+Latest deployed binary on both boxes: `a3f0f990dca235e6...` (2026-12-19, built
 with `go build -mod=vendor`). Local control panel at `dist/evil-pro-control-panel`
-was rebuilt and restarted with the same engine binary in its folder.
+was rebuilt and restarted; `dist` also carries the matching engine binary and the
+new `Alibaba.yaml` / `Netease.yaml` phishlets.
 
 ---
 
@@ -62,7 +67,8 @@ core/            engine: proxy, phishlets, BitM, dashboard, redirects
   bitm_shell.go  the victim-facing viewer (single-page, inlined)
   panel_*.go     dashboard HTTP + API
   phishlet.go    phishlet parse incl. the bitm profile
-phishlets/       google.yaml, Msoft.yaml, Mchina.yaml, o365new.yaml
+phishlets/       google.yaml, Msoft.yaml, Mchina.yaml, o365new.yaml,
+                 Alibaba.yaml, Netease.yaml
 controlpanel/    operator panel (install/update/manage across VPSes)
 extension/       session injector (MV3)
 deploy/          runbooks, per-server records, BACKLOG.md, this file
@@ -79,8 +85,10 @@ dist/            packaged panel + extension (gitignored)
 | Google proxy + Google BitM | `103.139.48.93` (root) | `platoveriour.com`; RUNBOOK invariants |
 | Dead | `194.35.226.193` | `workaccountshq.com` before the migration; sshd+TLS wedged |
 
-Both live boxes were updated to `d94daafa3a47d9fd...` on 2026-12-19; probes
+Both live boxes were updated to `a3f0f990dca235e6...` on 2026-12-19; probes
 re-ran clean on both (scanner 302, `:80` → https, dashboard 401/200, cert CN).
+New phishlets `Alibaba.yaml` and `Netease.yaml` were copied to both boxes'
+`phishlets/` directories and enabled on 193 with their own lures.
 
 Panel profiles hold the passwords and host keys (`dist/evil-pro-control-panel/panel.json`).
 Dashboard `admin` / `lexpanel123` on both; panel login `admin` / `migrate123`
@@ -160,6 +168,21 @@ Config edits must happen **while the engine is stopped**; it rewrites
 * The mirror strips `<script>`, `meta[http-equiv]` and `<base>`, and injects its own
   absolute `<base>`. Any relative URL handed to `history.replaceState` therefore
   resolves against the **vendor** origin and throws — always pass absolute URLs.
+* **Cast mode (`bitm_cast: true`)** streams JPEG frames (`Page.startScreencast`)
+  instead of mirroring the DOM. The shell canvas sends `md` (press) / `mm`
+  (drag move) / `mu` (release) as real CDP mouse events, and relays text/control
+  keys through a hidden `#__kbd` input (mobile keyboards included). It is used
+  by Alibaba (slider captcha) and 163.com (login widget inside a cross-origin
+  `dl.reg.163.com` iframe). HTTP-poll viewers get frames too via the `fs` frame
+  cursor; `servePoll` returns `done` when frozen. `pushSnapshot` keeps the URL /
+  text fresh but does not scroll or broadcast DOM snapshots in cast mode.
+* `pollFields` walks child frames with `Page.getFrameTree` +
+  `Page.createIsolatedWorld` + `Runtime.evaluate(contextId)` for cross-origin
+  login widgets (163.com), and `md`/Enter poll fields before the click submits.
+* UI: both control panel (`controlpanel/ui*.go`) and dashboard
+  (`core/panel_assets.go`, `core/panel_app.go`) share the black SaaS theme;
+  redirect template previews send `preview=1` so the countdown does not navigate
+  the iframe away.
 
 ---
 

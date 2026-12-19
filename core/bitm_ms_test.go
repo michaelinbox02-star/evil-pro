@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"testing"
-
 )
 
 // The provider profile must come from the phishlet file, not from code, so a
@@ -165,7 +164,8 @@ func TestBitmMirrorDropsMetaRefresh(t *testing.T) {
 	}
 }
 
-func TestBitmDoneURL(t *testing.T) {	b := &BitmSession{pl: &Phishlet{bitmDoneURL: "https://outlook.office.com/mail/"}}
+func TestBitmDoneURL(t *testing.T) {
+	b := &BitmSession{pl: &Phishlet{bitmDoneURL: "https://outlook.office.com/mail/"}}
 	if got := b.doneURL(); got != "https://outlook.office.com/mail/" {
 		t.Fatalf("declared done url ignored: %s", got)
 	}
@@ -173,5 +173,54 @@ func TestBitmDoneURL(t *testing.T) {	b := &BitmSession{pl: &Phishlet{bitmDoneURL
 	b.pl.login.domain = "login.microsoftonline.com"
 	if got := b.doneURL(); got != "https://login.microsoftonline.com/" {
 		t.Fatalf("fallback should be the login host: %s", got)
+	}
+}
+
+func TestAlibabaBitmProfile(t *testing.T) {
+	p := loadBitmProfile(t, filepath.Join("..", "phishlets", "Alibaba.yaml"))
+	if !p.Bitm || !p.bitmCast {
+		t.Fatal("Alibaba must be bitm + bitm_cast")
+	}
+	if p.login.domain != "login.alibaba.com" {
+		t.Fatalf("login domain wrong: %q", p.login.domain)
+	}
+	if got := p.BitmSelectors("user"); len(got) == 0 || got[0] != "input[name=email]" {
+		t.Fatalf("user selector wrong: %v", got)
+	}
+	if got := p.BitmSelectors("pass"); len(got) == 0 || got[0] != "input[name=password]" {
+		t.Fatalf("pass selector wrong: %v", got)
+	}
+	b := &BitmSession{pl: p}
+	if !b.isAuthCookie("xman_t") || !b.isAuthCookie("xman_f") {
+		t.Fatal("xman session cookies must confirm login")
+	}
+	if b.isAuthCookie("cna") {
+		t.Fatal("analytics cookie must not confirm login")
+	}
+	if !b.cookieDomainOK(".alibaba.com") || b.cookieDomainOK(".google.com") {
+		t.Fatal("cookie domain filter wrong for alibaba")
+	}
+}
+
+func TestNeteaseBitmProfile(t *testing.T) {
+	p := loadBitmProfile(t, filepath.Join("..", "phishlets", "Netease.yaml"))
+	if !p.Bitm || !p.bitmCast {
+		t.Fatal("Netease must be bitm + bitm_cast")
+	}
+	if p.login.domain != "mail.163.com" {
+		t.Fatalf("login domain wrong: %q", p.login.domain)
+	}
+	if got := p.BitmSelectors("user"); len(got) == 0 || got[0] != "input[name=email]" {
+		t.Fatalf("user selector wrong: %v", got)
+	}
+	if got := p.BitmSelectors("pass"); len(got) == 0 || got[0] != "input[name=password]" {
+		t.Fatalf("pass selector wrong: %v", got)
+	}
+	b := &BitmSession{pl: p}
+	if !b.isAuthCookie("NTES_SESS") || !b.isAuthCookie("NTES_PASSPORT") {
+		t.Fatal("URS cookies must confirm login")
+	}
+	if b.isAuthCookie("utid") {
+		t.Fatal("widget cookie must not confirm login")
 	}
 }

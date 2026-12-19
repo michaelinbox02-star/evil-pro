@@ -1004,6 +1004,7 @@ func (ds *DashboardServer) bitmProfileDTO(pl *Phishlet) map[string]interface{} {
 		"cookie_domains": append([]string{}, pl.bitmCookieDomains...),
 		"auto":           auto,
 		"done_url":       pl.bitmDoneURL,
+		"cast":           pl.bitmCast,
 	}
 }
 
@@ -1030,6 +1031,7 @@ type bitmProfileSave struct {
 		Delay int    `json:"delay"`
 	} `json:"auto"`
 	DoneURL string `json:"done_url"`
+	Cast    bool   `json:"cast"`
 }
 
 func yamlMapSet(ms yaml.MapSlice, key string, val interface{}) yaml.MapSlice {
@@ -1217,6 +1219,11 @@ func (ds *DashboardServer) handlePhishletBitmSet(w http.ResponseWriter, r *http.
 		doc = yamlMapSet(doc, "bitm_done_url", done)
 	} else {
 		doc = yamlMapSet(doc, "bitm_done_url", nil)
+	}
+	if in.Cast {
+		doc = yamlMapSet(doc, "bitm_cast", true)
+	} else {
+		doc = yamlMapSet(doc, "bitm_cast", nil)
 	}
 	out, err := yaml.Marshal(doc)
 	if err != nil {
@@ -1859,6 +1866,11 @@ func (ds *DashboardServer) handleRedirectTemplatePreview(w http.ResponseWriter, 
 	}
 	target := q.Get("target")
 	delay := parseIntDefault(q.Get("delay"), 3)
+	if q.Get("preview") == "1" {
+		// keep the preview inside its frame: count down, but do not navigate
+		// the iframe away to a destination that refuses to be framed
+		target = ""
+	}
 
 	html = applyTemplateVars(html, rp)
 	html = strings.ReplaceAll(html, "__DESTINATION__", target)

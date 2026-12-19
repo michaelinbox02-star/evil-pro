@@ -357,6 +357,7 @@ Object.assign(ACTIONS, {
     openModal('BitM profile · ' + esc(id),
       '<div id="mgBitmErr" style="color:var(--err);margin-bottom:10px"></div>' +
       '<label class="switch mb14"><input type="checkbox" id="mgB_on"' + (d.bitm ? ' checked' : '') + '><span class="track"></span><span class="muted">Use BitM transport for this phishlet</span></label>' +
+      '<label class="switch mb14"><input type="checkbox" id="mgB_cast"' + (d.cast ? ' checked' : '') + '><span class="track"></span><span class="muted">Cast mode (pixel stream; for cross-origin iframe / slider logins)</span></label>' +
       '<div class="row">' + ta('user', 'User selector') + ta('pass', 'Password selector') + '</div>' +
       '<div class="row">' + ta('next', 'Next/submit selector') + ta('otp', 'OTP selector') + '</div>' +
       list('mgB_cookie_urls', 'Cookie URLs (one per line)', d.cookie_urls, 'pages whose cookies are polled; empty = Google defaults') +
@@ -387,6 +388,7 @@ Object.assign(ACTIONS, {
     });
     var body = {
       bitm: !!(document.getElementById('mgB_on') || {}).checked,
+      cast: !!(document.getElementById('mgB_cast') || {}).checked,
       selectors: sel,
       cookie_urls: lines(document.getElementById('mgB_cookie_urls')),
       auth_cookies: lines(document.getElementById('mgB_auth_cookies')),
@@ -576,7 +578,7 @@ function mgEditLure(l) {
 function mgRedirTemplateURL(slug, o) {
   var msgs = o.messages;
   if (Object.prototype.toString.call(msgs) === '[object Array]') msgs = msgs.join('\n');
-  var q = '?target=' + encodeURIComponent(o.target || '') +
+  var q = '?target=' + encodeURIComponent(o.target_url || o.target || '') +
     '&delay=' + encodeURIComponent(o.delay || '3') +
     '&brand=' + encodeURIComponent(o.brand || '') +
     '&title=' + encodeURIComponent(o.title || '') +
@@ -588,7 +590,8 @@ function mgRedirTemplateURL(slug, o) {
     '&file_size=' + encodeURIComponent(o.file_size || '') +
     '&shared_by=' + encodeURIComponent(o.shared_by || '') +
     '&download_url=' + encodeURIComponent(o.download_url || '') +
-    '&messages=' + encodeURIComponent((msgs || '').split('\n').join('|'));
+    '&messages=' + encodeURIComponent((msgs || '').split('\n').join('|')) +
+    '&preview=1';
   if (o.turnstile) {
     q += '&turnstile=1&turnstile_pos=' + encodeURIComponent(o.turnstile_pos || 'slot') +
       '&turnstile_type=' + encodeURIComponent(o.turnstile_type || 'managed') +

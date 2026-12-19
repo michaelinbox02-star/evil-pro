@@ -55,18 +55,26 @@ function statusBadge(p) {
 async function api(m, p, b) {
   var o = { method: m, headers: {} };
   if (b !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(b); }
-  var r = await fetch(p, o);
+  var r;
+  try { r = await fetch(p, o); } catch (e) { throw new Error('Network error - could not reach the panel'); }
   if (r.status === 401) { location.href = '/login'; throw new Error('unauthorized'); }
   var ct = r.headers.get('content-type') || '';
-  var d = ct.indexOf('json') >= 0 ? await r.json() : await r.text();
-  if (!r.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));
+  var d = null;
+  if (ct.indexOf('json') >= 0) { try { d = await r.json(); } catch (e) { d = null; } }
+  else { try { d = await r.text(); } catch (e) { d = ''; } }
+  if (!r.ok) {
+    var msg = (d && d.error) || (typeof d === 'string' && d.length && d.length < 240 ? d : '') || r.statusText || ('HTTP ' + r.status);
+    throw new Error(msg);
+  }
   return d;
 }
 async function apiRaw(p, file) {
-  var r = await fetch(p, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file });
+  var r;
+  try { r = await fetch(p, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }); }
+  catch (e) { throw new Error('Network error - upload failed'); }
   if (r.status === 401) { location.href = '/login'; throw new Error('unauthorized'); }
   var d = await r.json().catch(function () { return null; });
-  if (!r.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));
+  if (!r.ok) throw new Error((d && d.error) || r.statusText || ('HTTP ' + r.status));
   return d;
 }
 var API = { get: function (p) { return api('GET', p); }, post: function (p, b) { return api('POST', p, b || {}); }, postRaw: function (p, f) { return apiRaw(p, f); }, del: function (p) { return api('DELETE', p); } };
@@ -484,11 +492,12 @@ function openDrawer(title, body, attrs) {
   $('#drawerBody').innerHTML = body;
   $('#drawer').classList.add('open'); $('#scrim').classList.add('open');
 }
-function closeDrawer() { $('#drawer').classList.remove('open'); $('#scrim').classList.remove('open'); }
+function closeSide() { var s = document.querySelector('.side'); if (s) s.classList.remove('open'); $('#scrim').classList.remove('open'); }
+function closeDrawer() { $('#drawer').classList.remove('open'); $('#scrim').classList.remove('open'); closeSide(); }
 
 /* ---------------- actions ---------------- */
 var ACTIONS = {
-  nav: function (id) { goto(id); },
+  nav: function (id) { closeSide(); goto(id); },
   refresh: function () { render(); },
   'drawer-close': closeDrawer,
   'modal-close': closeModal,
@@ -633,18 +642,26 @@ function run(fn) { (async function () { try { await fn(); } catch (e) { toast(e.
 /* ---------------- router ---------------- */
 var VIEWS = { servers: viewServers, activity: viewActivity, settings: viewSettings };
 function page() { var h = (location.hash || '#/servers').replace(/^#\/?/, ''); return VIEWS[h] ? h : 'servers'; }
-var rendering = false;
+var rendering = false, pendingRender = false;
 async function render() {
-  if (rendering) return; rendering = true;
-  S.page = page();
-  setHeader(TITLES[S.page][0], TITLES[S.page][1],
-    '<button class="btn icon" data-act="theme" title="Toggle light/dark">' + ico('theme') + '</button>' +
-    '<button class="btn sm" data-act="logout">' + ico('logout') + ' Logout</button>');
-  renderNav();
-  $('#foot').textContent = S.state ? ('v' + S.state.version) : '';
-  var c = $('#content'); c.innerHTML = '<div class="empty">loading…</div>';
-  try { c.innerHTML = await VIEWS[S.page](); } catch (e) { c.innerHTML = '<div class="empty"><div class="big">⚠</div>' + esc(e.message) + '</div>'; }
-  rendering = false;
+  if (rendering) { pendingRender = true; return; }
+  rendering = true;
+  try {
+    S.page = page();
+    setHeader(TITLES[S.page][0], TITLES[S.page][1],
+      '<button class="btn icon" data-act="theme" title="Toggle light/dark">' + ico('theme') + '</button>' +
+      '<button class="btn sm" data-act="logout">' + ico('logout') + ' Logout</button>');
+    renderNav();
+    $('#foot').textContent = S.state ? ('v' + S.state.version) : '';
+    var c = $('#content'); c.innerHTML = '<div class="empty"><span class="spin"></span> loading…</div>';
+    try { c.innerHTML = await VIEWS[S.page](); }
+    catch (e) { c.innerHTML = '<div class="empty"><div class="big">⚠</div>' + esc(e.message || e) + '</div>'; }
+  } catch (e) {
+    var c2 = $('#content'); if (c2) c2.innerHTML = '<div class="empty"><div class="big">⚠</div>' + esc(e.message || e) + '</div>';
+  } finally {
+    rendering = false;
+    if (pendingRender) { pendingRender = false; render(); }
+  }
 }
 
 document.addEventListener('click', function (e) {
@@ -653,14 +670,17 @@ document.addEventListener('click', function (e) {
   if (!t || t === document) return;
   var act = t.getAttribute('data-act');
   var fn = ACTIONS[act];
-  if (act === 'logout') { API.post('/api/logout').then(function () { location.href = '/login'; }); return; }
+  if (act === 'logout') { API.post('/api/logout').then(function () { location.href = '/login'; }, function () { location.href = '/login'; }); return; }
   if (!fn) return;
   e.preventDefault();
   fn(t.getAttribute('data-id'), t);
 });
-$('#scrim').addEventListener('click', function () { closeDrawer(); closeModal(); });
-var mb = $('#menuBtn'); if (mb) mb.addEventListener('click', function () { var s = document.querySelector('.side'); if (s) s.classList.toggle('open'); });
-window.addEventListener('hashchange', render);
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') { closeModal(); closeDrawer(); closeSide(); }
+});
+$('#scrim').addEventListener('click', function () { closeDrawer(); closeModal(); closeSide(); });
+var mb = $('#menuBtn'); if (mb) mb.addEventListener('click', function () { var s = document.querySelector('.side'); if (!s) return; var open = s.classList.toggle('open'); $('#scrim').classList.toggle('open', open); });
+window.addEventListener('hashchange', function () { closeSide(); render(); });
 
 (async function init() {
   try {

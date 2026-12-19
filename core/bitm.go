@@ -50,6 +50,9 @@ const (
 // bitmChromeCandidates are tried in order; the first found wins.
 var bitmChromeCandidates = []string{"google-chrome-stable", "google-chrome", "chromium", "chromium-browser"}
 
+// bitmMobileUA detects a phone/tablet browser from its UA string.
+var bitmMobileUA = regexp.MustCompile(`(?i)Mobi|Android|iPhone|iPad|iPod`)
+
 var bitmUpgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1 << 16,
@@ -301,23 +304,62 @@ func (m *BitmManager) servePoll(w http.ResponseWriter, r *http.Request, pl *Phis
 	b := bs
 	if em := envFromQuery(r); em != nil {
 		b.httpMode = true
-		b.applyEnv(em)
+		if !b.envSame(em) {
+			b.applyEnv(em)
+		}
 	}
 	b.mu.Lock()
 	b.lastSeen = time.Now()
 	b.mu.Unlock()
 
 	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+	fsince, _ := strconv.ParseInt(r.URL.Query().Get("fs"), 10, 64)
 	b.snapMu.Lock()
-	seq, html, url := b.seq, b.snap, b.lastURL
-	castOn := b.castOn
+	seq, html, url, castOn, frozen := b.seq, b.snap, b.lastURL, b.castOn, b.frozen
 	b.snapMu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	if frozen {
+		_ = json.NewEncoder(w).Encode(map[string]any{"t": "done", "u": b.doneURL()})
+		return
+	}
+	if seq > since && html != "" {
+		_ = json.NewEncoder(w).Encode(map[string]any{"t": "page", "s": seq, "u": url, "h": html, "c": castOn})
+		return
+	}
+	// A screencast viewer on the HTTP transport polls the latest frame; the
+	// frame counter keeps a static page from resending the same JPEG.
+	if castOn {
+		b.frameMu.Lock()
+		fr, fw, fh, fseq := b.frame, b.fw, b.fh, b.fseq
+		b.frameMu.Unlock()
+		if fr != "" && fseq > fsince {
+			_ = json.NewEncoder(w).Encode(map[string]any{"t": "f", "s": fseq, "w": fw, "h": fh, "d": fr})
+			return
+		}
+	}
 	if seq <= since || html == "" {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"t": "page", "s": seq, "u": url, "h": html, "c": castOn})
+}
+
+// envSame reports whether the visitor's environment is unchanged since the
+// last one applied, so HTTP polling does not re-run emulation on every poll.
+func (b *BitmSession) envSame(m *bitmMsg) bool {
+	b.envMu.Lock()
+	defer b.envMu.Unlock()
+	var e *bitmMsg
+	if b.pendEnv != nil {
+		e = b.pendEnv
+	} else {
+		e = b.lastEnv
+	}
+	if e == nil {
+		return false
+	}
+	return e.UA == m.UA && e.Plat == m.Plat && e.Lang == m.Lang && e.Langs == m.Langs &&
+		e.TZ == m.TZ && e.Mobile == m.Mobile && e.W == m.W && e.H == m.H && e.DPR == m.DPR
 }
 
 // serveEvent takes one client message over HTTP (input, size, env, submit).
@@ -616,22 +658,22 @@ type BitmSession struct {
 	// target events are handled in arrival order by one worker: attaching a
 	// target needs a CDP reply on the same socket readCDP is reading, so the
 	// handler must not run inside readCDP itself
-	targetQ chan func()
-	vw, vh     int
-	wmu        sync.Mutex
-	cmdID      int64
-	navOnce    sync.Once
-	envOnce    sync.Once
-	envIn      chan struct{}
-	envMu      sync.Mutex
-	pendEnv    *bitmMsg
-	lastEnv    *bitmMsg
-	vdpr       float64
-	vmobile    bool
-	httpMode   bool
-	lat, lon   float64
-	pending    map[int64]chan json.RawMessage
-	pendMu     sync.Mutex
+	targetQ  chan func()
+	vw, vh   int
+	wmu      sync.Mutex
+	cmdID    int64
+	navOnce  sync.Once
+	envOnce  sync.Once
+	envIn    chan struct{}
+	envMu    sync.Mutex
+	pendEnv  *bitmMsg
+	lastEnv  *bitmMsg
+	vdpr     float64
+	vmobile  bool
+	httpMode bool
+	lat, lon float64
+	pending  map[int64]chan json.RawMessage
+	pendMu   sync.Mutex
 
 	cmd         *exec.Cmd
 	userDataDir string
@@ -639,6 +681,7 @@ type BitmSession struct {
 	frameMu    sync.Mutex
 	frame      string
 	fw, fh     int
+	fseq       int64
 	authOnce   sync.Once
 	cookieSnap string
 	lastUser   string
@@ -700,9 +743,13 @@ func (b *BitmSession) attach(c *websocket.Conn) {
 
 	// a returning viewer gets the current page immediately
 	b.snapMu.Lock()
+	castOn := b.castOn
 	if b.snap != "" {
-		pg, _ := json.Marshal(map[string]any{"t": "page", "u": b.lastURL, "h": b.snap})
+		pg, _ := json.Marshal(map[string]any{"t": "page", "u": b.lastURL, "h": b.snap, "c": castOn})
 		ch <- pg
+	}
+	if castOn {
+		ch <- []byte(`{"t":"cast"}`)
 	}
 	b.snapMu.Unlock()
 
@@ -774,6 +821,7 @@ type bitmMsg struct {
 	W      int     `json:"w"`
 	H      int     `json:"h"`
 	D      float64 `json:"d"`
+	DX     float64 `json:"dx"`
 	K      string  `json:"k"`
 	C      string  `json:"c"`
 	VK     int     `json:"vk"`
@@ -838,9 +886,16 @@ func (b *BitmSession) clickAt(x, y float64) {
 // real (trusted) mouse event rather than a synthetic .click().
 func (b *BitmSession) clickSelector(sel string) bool {
 	raw := b.evalJSON(`(function(){
-		function vis(s){var l=document.querySelectorAll(s);for(var i=0;i<l.length;i++){
-			var b=l[i].getBoundingClientRect();if(b.width&&b.height)return l[i]}return null}
-		var e=vis(` + strconv.Quote(sel) + `);
+		function onTop(e){var r=e.getBoundingClientRect();if(!r.width||!r.height)return false;
+			var t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+			return !!(t&&(t===e||e.contains(t)))}
+		var l=document.querySelectorAll(` + strconv.Quote(sel) + `), first=null;
+		for(var i=0;i<l.length;i++){
+			var b=l[i].getBoundingClientRect();if(!b.width||!b.height)continue;
+			if(!first)first=l[i];
+			if(onTop(l[i])){first=l[i];break}
+		}
+		var e=first;
 		if(!e)return"";
 		var r=e.getBoundingClientRect();
 		return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2})})()`)
@@ -859,13 +914,20 @@ func (b *BitmSession) clickSelector(sel string) bool {
 // across pages, the wording is.
 func (b *BitmSession) clickNamed(re string) bool {
 	raw := b.evalJSON(`(function(){
-		var els=document.querySelectorAll("button,[role=button],input[type=submit],input[type=button]");
+		function onTop(e){var r=e.getBoundingClientRect();if(!r.width||!r.height)return false;
+			var t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+			return !!(t&&(t===e||e.contains(t)))}
+		var els=document.querySelectorAll("button,[role=button],a,input[type=submit],input[type=button]");
+		var first=null;
 		for(var i=0;i<els.length;i++){var e=els[i],b=e.getBoundingClientRect();
-			if(!b.width)continue;
+			if(!b.width||!b.height)continue;
 			var label=(e.innerText||e.value||"").trim();
-			if(new RegExp(` + strconv.Quote(re) + `,"i").test(label))
-				return JSON.stringify({x:b.left+b.width/2,y:b.top+b.height/2})}
-		return""})()`)
+			if(!new RegExp(` + strconv.Quote(re) + `,"i").test(label))continue;
+			if(!first)first=e;
+			if(onTop(e)){first=e;break}}
+		if(!first)return"";
+		var r=first.getBoundingClientRect();
+		return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2})})()`)
 	var p struct {
 		X float64 `json:"x"`
 		Y float64 `json:"y"`
@@ -893,7 +955,10 @@ func (b *BitmSession) setField(sel, val string) bool {
 		focused = b.evalJSON(`(function(){
 		var l=document.querySelectorAll(` + strconv.Quote(sel) + `);
 		for(var i=0;i<l.length;i++){var r=l[i].getBoundingClientRect();
-			if(r.width&&r.height){l[i].focus();var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value");d.set.call(l[i],"");return"1"}}
+			if(r.width&&r.height&&r.right>0&&r.bottom>0){var e=l[i];
+				if(e.hasAttribute("readonly"))e.removeAttribute("readonly");
+				if(e.hasAttribute("disabled"))e.removeAttribute("disabled");
+				e.focus();var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value");d.set.call(e,"");return"1"}}
 		return"0"})()`)
 	}
 	if focused != "1" {
@@ -934,7 +999,10 @@ func (b *BitmSession) hasPass() bool {
 func (b *BitmSession) setPassword(val string) bool {
 	raw := b.evalJSON(`(function(){
 		var e=` + bitmPassFieldJS + `;
-		if(!e)return"0";e.focus();
+		if(!e)return"0";
+		if(e.hasAttribute("readonly"))e.removeAttribute("readonly");
+		if(e.hasAttribute("disabled"))e.removeAttribute("disabled");
+		e.focus();
 		var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value");
 		d.set.call(e,` + strconv.Quote(val) + `);
 		e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));
@@ -1168,6 +1236,10 @@ func (b *BitmSession) setViewport(w, h int) {
 	if w <= 0 || h <= 0 {
 		return
 	}
+	b.vw, b.vh = w, h
+	if b.session() == "" {
+		return
+	}
 	dpr := b.vdpr
 	if dpr <= 0 {
 		dpr = 1
@@ -1188,7 +1260,10 @@ func (b *BitmSession) applyEnv(m *bitmMsg) {
 	b.envMu.Lock()
 	b.pendEnv = m
 	b.envMu.Unlock()
-	if b.page == nil {
+	// b.page is assigned at the start of dialPage, before the target is attached;
+	// applying env before the session id exists would send CDP commands the
+	// browser ignores (including the first Page.navigate).
+	if b.page == nil || b.session() == "" {
 		return
 	}
 	b.applyPendingEnv()
@@ -1222,8 +1297,22 @@ func (b *BitmSession) applyEnvNow(m *bitmMsg) {
 		m.DPR = 1
 	}
 	b.vdpr, b.vmobile = m.DPR, m.Mobile
-	b.vw, b.vh = m.W, m.H
-	b.setViewport(m.W, m.H)
+	// The WebSocket env message may arrive before/without a size message; keep the
+	// last known dimensions instead of overwriting them with zero.
+	w, h := m.W, m.H
+	if w <= 0 {
+		w = b.vw
+	}
+	if h <= 0 {
+		h = b.vh
+	}
+	if w <= 0 {
+		w = bitmWidth
+	}
+	if h <= 0 {
+		h = bitmHeight
+	}
+	b.setViewport(w, h)
 
 	plat := m.Plat
 	if plat == "" {
@@ -1237,9 +1326,55 @@ func (b *BitmSession) applyEnvNow(m *bitmMsg) {
 	if accept == "" {
 		accept = lang
 	}
+	rawUA := m.UA
+	lowUA := strings.ToLower(rawUA)
+	staticBrands := len(m.Brands) > 0
+	ua := strings.ReplaceAll(rawUA, "HeadlessChrome", "Chrome")
+	isMobileClaim := m.Mobile || bitmMobileUA.MatchString(rawUA)
+	if ua == "" || !strings.Contains(ua, "Chrome/") {
+		if isMobileClaim {
+			ios := strings.Contains(lowUA, "iphone") || strings.Contains(lowUA, "ipad") || strings.Contains(lowUA, "ipod") ||
+				strings.Contains(strings.ToLower(plat), "iphone") || strings.Contains(strings.ToLower(plat), "ipad")
+			if ios {
+				ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/158.0.0.0 Mobile/15E148 Safari/604.1"
+				plat = "iOS"
+			} else {
+				ua = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36"
+				plat = "Android"
+			}
+			staticBrands = true
+		} else {
+			// Firefox/Safari desktop victims still get a Chrome UA, so the
+			// platform has to match the UA rather than the victim's
+			ua = bitmDefaultUA
+			plat = "Win32"
+		}
+	}
+	if isMobileClaim {
+		// A phone browser that asks for the desktop site has a desktop UA; keep
+		// the viewport mobile but make sure the provider serves its phone layout.
+		if strings.Contains(lowUA, "iphone") || strings.Contains(lowUA, "ipad") {
+			plat = "iOS"
+		} else if !strings.Contains(ua, "Mobile") && !strings.Contains(ua, "Android") {
+			ua = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36"
+			plat = "Android"
+		} else {
+			plat = "Android"
+		}
+	}
 	meta := map[string]any{
-		"platform": plat, "mobile": m.Mobile, "architecture": "x86",
+		"platform": plat, "mobile": isMobileClaim, "architecture": "x86",
 		"platformVersion": "", "model": "",
+	}
+	if isMobileClaim {
+		meta["architecture"] = ""
+		if plat == "iOS" {
+			meta["platformVersion"] = "18.5"
+			meta["model"] = ""
+		} else {
+			meta["platformVersion"] = "14"
+			meta["model"] = "Pixel 8"
+		}
 	}
 	if len(m.Brands) > 0 {
 		bl := make([]map[string]string, 0, len(m.Brands))
@@ -1247,16 +1382,24 @@ func (b *BitmSession) applyEnvNow(m *bitmMsg) {
 			bl = append(bl, map[string]string{"brand": br.Brand, "version": br.Version})
 		}
 		meta["brands"] = bl
-	}
-	ua := strings.ReplaceAll(m.UA, "HeadlessChrome", "Chrome")
-	if ua == "" || !strings.Contains(ua, "Chrome/") {
-		// Firefox/Safari victims still get a Chrome UA, so the platform has to
-		// match the UA rather than the victim's
-		ua = bitmDefaultUA
-		plat = "Win32"
-	}
-	if m.Mobile && (plat == "Win32" || plat == "Linux x86_64") {
-		plat = "Android"
+	} else if staticBrands || isMobileClaim {
+		ver := "158"
+		if i := strings.Index(ua, "Chrome/"); i >= 0 {
+			rest := ua[i+7:]
+			if j := strings.IndexAny(rest, " ."); j > 0 {
+				ver = rest[:j]
+			}
+		} else if i := strings.Index(ua, "CriOS/"); i >= 0 {
+			rest := ua[i+6:]
+			if j := strings.IndexAny(rest, " ."); j > 0 {
+				ver = rest[:j]
+			}
+		}
+		meta["brands"] = []map[string]string{
+			{"brand": "Google Chrome", "version": ver},
+			{"brand": "Chromium", "version": ver},
+			{"brand": "Not?A_Brand", "version": "24"},
+		}
 	}
 	// The provider picks its layout from the UA, so a phone-width viewport alone
 	// still gets the desktop page. Put the victim's own UA and client hints in
@@ -1266,7 +1409,7 @@ func (b *BitmSession) applyEnvNow(m *bitmMsg) {
 		"platform":       plat,
 		"acceptLanguage": accept,
 	}
-	if len(m.Brands) > 0 {
+	if _, ok := meta["brands"]; ok {
 		override["userAgentMetadata"] = meta
 	}
 	b.call("Emulation.setUserAgentOverride", override)
@@ -1322,6 +1465,7 @@ func (b *BitmSession) clickRef(m *bitmMsg) {
 		`var l=document.querySelectorAll("a,button,[role=button],div[jsname],input[type=submit],input[type=button]");` +
 		`var best=null,bs=1e15;` +
 		`for(var i=0;i<l.length;i++){var e=l[i],r=e.getBoundingClientRect();if(!r.width||!r.height)continue;` +
+		`if(r.right<=0||r.bottom<=0||r.left>=innerWidth||r.top>=innerHeight)continue;` +
 		`var lab=(e.innerText||e.value||"").replace(/\s+/g," ").trim().toLowerCase();` +
 		`var ex=lab===want?1:(lab.indexOf(want)>=0?2:3);if(!want)ex=4;` +
 		`var ok=false,sc=9;` +
@@ -1329,8 +1473,10 @@ func (b *BitmSession) clickRef(m *bitmMsg) {
 		`else if(js){if(e.getAttribute("jsname")===js){ok=true;sc=(want&&ex<=2)?ex:5}}` +
 		`else if(want){if(ex<=2){ok=true;sc=ex}}` +
 		`if(!ok)continue;` +
+		`var tp=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);` +
+		`var covered=(tp&&(tp===e||e.contains(tp)))?0:1;` +
 		// smallest element wins ties: a button beats a wrapper div with the same label
-		`var score=sc*1e12+r.width*r.height;if(score<bs){bs=score;best=e}}` +
+		`var score=sc*1e12+covered*1e11+r.width*r.height;if(score<bs){bs=score;best=e}}` +
 		`if(!best)return"";` +
 		`best.setAttribute("data-bm-hit","1");var r=best.getBoundingClientRect();` +
 		`return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2,tag:best.tagName,href:best.href||""})})()`
@@ -1376,7 +1522,9 @@ func (b *BitmSession) clickRef(m *bitmMsg) {
 func (b *BitmSession) handleMsg(m *bitmMsg) {
 	switch m.T {
 	case "size":
-		b.setViewport(m.W, m.H)
+		if m.W > 0 && m.H > 0 {
+			b.setViewport(m.W, m.H)
+		}
 	case "env":
 		b.applyEnv(m)
 	case "tap":
@@ -1402,17 +1550,38 @@ func (b *BitmSession) handleMsg(m *bitmMsg) {
 		log.Debug("bitm: click %.0f,%.0f", m.X, m.Y)
 		b.clickAt(m.X, m.Y)
 		go b.burst()
+	case "md":
+		// cast-mode pointer: press, then optional moves, then release. A plain
+		// click is md+mu, a slider drag is md+mm...+mu. Poll first: the click may
+		// be the sign-in button, and it can wipe or navigate away from the fields.
+		b.pollFields()
+		b.call("Input.dispatchMouseEvent", map[string]any{"type": "mouseMoved", "x": m.X, "y": m.Y, "button": "none"})
+		b.call("Input.dispatchMouseEvent", map[string]any{
+			"type": "mousePressed", "x": m.X, "y": m.Y, "button": "left", "buttons": 1, "clickCount": 1,
+		})
+	case "mm":
+		b.call("Input.dispatchMouseEvent", map[string]any{
+			"type": "mouseMoved", "x": m.X, "y": m.Y, "button": "left", "buttons": 1,
+		})
+	case "mu":
+		b.call("Input.dispatchMouseEvent", map[string]any{
+			"type": "mouseReleased", "x": m.X, "y": m.Y, "button": "left", "buttons": 0, "clickCount": 1,
+		})
+		go b.burst()
 	case "scroll":
 		b.call("Runtime.evaluate", map[string]any{
 			"expression": fmt.Sprintf("window.scrollTo(0,%d)", int(m.Y)),
 		})
 	case "w":
 		b.call("Input.dispatchMouseEvent", map[string]any{
-			"type": "mouseWheel", "x": m.X, "y": m.Y, "deltaX": 0, "deltaY": m.D,
+			"type": "mouseWheel", "x": m.X, "y": m.Y, "deltaX": m.DX, "deltaY": m.D,
 		})
 	case "submit":
 		b.submit(m)
 	case "k":
+		if m.A != "up" && m.K == "Enter" {
+			b.pollFields()
+		}
 		base := map[string]any{
 			"key":                   m.K,
 			"code":                  m.C,
@@ -1436,6 +1605,41 @@ func (b *BitmSession) handleMsg(m *bitmMsg) {
 	case "p":
 		b.call("Input.insertText", map[string]any{"text": m.Text})
 	}
+}
+
+// bitmFrameNode mirrors CDP's Page.getFrameTree node (only what we need).
+type bitmFrameNode struct {
+	Frame struct {
+		ID string `json:"id"`
+	} `json:"frame"`
+	ChildFrames []bitmFrameNode `json:"childFrames"`
+}
+
+// childFrameIDs lists the page's non-top frames so form fields inside
+// cross-origin iframes can be polled in their own execution contexts.
+func (b *BitmSession) childFrameIDs() []string {
+	raw, err := b.request("Page.getFrameTree", nil, 3*time.Second)
+	if err != nil {
+		return nil
+	}
+	var out struct {
+		FrameTree bitmFrameNode `json:"frameTree"`
+	}
+	if json.Unmarshal(raw, &out) != nil {
+		return nil
+	}
+	var ids []string
+	var walk func(n bitmFrameNode, top bool)
+	walk = func(n bitmFrameNode, top bool) {
+		if !top && n.Frame.ID != "" {
+			ids = append(ids, n.Frame.ID)
+		}
+		for _, c := range n.ChildFrames {
+			walk(c, false)
+		}
+	}
+	walk(out.FrameTree, true)
+	return ids
 }
 
 func (b *BitmSession) frameConn() *websocket.Conn { return b.page }
@@ -1592,25 +1796,47 @@ var (
 
 // inlineStyles replaces stylesheet links with the rules themselves. Google's
 // link URLs are signed and expire, and a dead sheet leaves the mirror unstyled.
-func (b *BitmSession) inlineStyles(html string) string {
-	raw, err := b.request("CSS.getAllStyleSheets", nil, 10*time.Second)
-	if err != nil {
-		return html
-	}
-	var sheets struct {
-		Headers []struct {
-			ID        string `json:"styleSheetId"`
-			SourceURL string `json:"sourceURL"`
-		} `json:"headers"`
-	}
-	if json.Unmarshal(raw, &sheets) != nil {
-		return html
-	}
-	byURL := make(map[string]string, len(sheets.Headers))
-	for _, h := range sheets.Headers {
-		if h.SourceURL != "" && h.ID != "" {
-			byURL[h.SourceURL] = h.ID
+// The rules are read from the page's CSSOM (modern Chrome has no
+// CSS.getAllStyleSheets command); cross-origin sheets that refuse access stay as
+// links and load normally through the mirror's <base>.
+func (b *BitmSession) inlineStyles(html, pageURL string) string {
+	raw := b.evalJSON(`(function(){
+		var out=[];
+		for(var i=0;i<document.styleSheets.length;i++){
+			var s=document.styleSheets[i];
+			try{
+				var t="",rs=s.cssRules||[];
+				for(var j=0;j<rs.length;j++){t+=rs[j].cssText+"\n";}
+				if(t){out.push({u:s.href||"",t:t});}
+			}catch(e){}
 		}
+		return JSON.stringify(out);
+	})()`)
+	var sheets []struct {
+		U string `json:"u"`
+		T string `json:"t"`
+	}
+	if raw == "" || json.Unmarshal([]byte(raw), &sheets) != nil {
+		return html
+	}
+	byURL := make(map[string]string, len(sheets))
+	for _, s := range sheets {
+		if s.U != "" && s.T != "" {
+			byURL[s.U] = s.T
+		}
+	}
+	if len(byURL) == 0 {
+		return html
+	}
+	base, _ := url.Parse(pageURL)
+	resolve := func(href string) string {
+		if u, err := url.Parse(href); err == nil {
+			if base != nil {
+				return base.ResolveReference(u).String()
+			}
+			return u.String()
+		}
+		return href
 	}
 	total := 0
 	return bitmCSSRe.ReplaceAllStringFunc(html, func(tag string) string {
@@ -1618,22 +1844,16 @@ func (b *BitmSession) inlineStyles(html string) string {
 		if hm == nil {
 			return tag
 		}
-		id, ok := byURL[hm[1]]
-		if !ok || total > 2<<20 {
+		key := resolve(hm[1])
+		text, ok := byURL[key]
+		if !ok {
 			return tag
 		}
-		res, err := b.request("CSS.getStyleSheetText", map[string]any{"styleSheetId": id}, 10*time.Second)
-		if err != nil {
+		if total+len(text) > 2<<20 {
 			return tag
 		}
-		var text struct {
-			Text string `json:"text"`
-		}
-		if json.Unmarshal(res, &text) != nil || text.Text == "" {
-			return tag
-		}
-		total += len(text.Text)
-		return "<style>" + strings.ReplaceAll(text.Text, "</style", "<\\/style") + "</style>"
+		total += len(text)
+		return "<style>" + strings.ReplaceAll(text, "</style", "<\\/style") + "</style>"
 	})
 }
 
@@ -1686,8 +1906,16 @@ func (b *BitmSession) pushSnapshot() {
 		b.snapMu.Unlock()
 	}()
 
+	castMode := b.pl != nil && b.pl.bitmCast
+	if castMode {
+		b.startCast()
+	}
+	scroll := `window.scrollTo(0,0);`
+	if castMode {
+		scroll = "" // pixel mode: scrolling is the visitor's own
+	}
 	meta := b.evalJSON(`(function(){document.querySelectorAll('a[target]').forEach(function(a){a.removeAttribute('target')});` +
-		`window.scrollTo(0,0);return JSON.stringify({u:location.href,t:document.title,` +
+		scroll + `return JSON.stringify({u:location.href,t:document.title,` +
 		`n:document.querySelectorAll('input').length,e:document.querySelectorAll('*').length,f:document.querySelectorAll('iframe').length,l:document.body?document.body.innerText.length:0,` +
 		`x:document.body?document.body.innerText.slice(0,600):""})})()`)
 	if meta == "" {
@@ -1711,6 +1939,13 @@ func (b *BitmSession) pushSnapshot() {
 		return
 	}
 	b.autoTick(metaOut.U, metaOut.X)
+	if castMode {
+		// keep URL/text fresh for step tracking and auto rules; no DOM snapshot
+		b.snapMu.Lock()
+		b.lastURL, b.lastText = metaOut.U, metaOut.X
+		b.snapMu.Unlock()
+		return
+	}
 	sig := fmt.Sprintf("%s|%d|%d|%d|%d", metaOut.U, metaOut.N, metaOut.E, metaOut.F, metaOut.L)
 	if !b.httpMode && strings.Contains(metaOut.U, "/challenge/recaptcha") {
 		b.startCast()
@@ -1753,7 +1988,7 @@ func (b *BitmSession) pushSnapshot() {
 		return
 	}
 
-	html := b.inlineStyles(bitmMirrorHTML(out.HTML, metaOut.U))
+	html := b.inlineStyles(bitmMirrorHTML(out.HTML, metaOut.U), metaOut.U)
 	log.Debug("bitm: snap raw=%d out=%d styles=%d", len(out.HTML), len(html), strings.Count(out.HTML, "<style"))
 	b.snapMu.Lock()
 	b.snap, b.lastURL, b.lastText, b.lastSig = html, metaOut.U, metaOut.X, sig
@@ -1768,6 +2003,21 @@ func (b *BitmSession) pushSnapshot() {
 // startCast falls back to pixel streaming for the current page. It is used when
 // the DOM cannot be captured and, deliberately, on provider challenge pages:
 // those live in cross-origin iframes where a mirrored click is unreliable.
+func (b *BitmSession) screencastParams() map[string]any {
+	mw, mh := bitmWidth, bitmHeight
+	if b.vw > mw {
+		mw = b.vw
+	}
+	if b.vh > mh {
+		mh = b.vh
+	}
+	return map[string]any{
+		"format": "jpeg", "quality": 85,
+		"maxWidth": mw, "maxHeight": mh,
+		"everyNthFrame": 2,
+	}
+}
+
 func (b *BitmSession) startCast() {
 	b.snapMu.Lock()
 	already := b.castOn
@@ -1777,11 +2027,7 @@ func (b *BitmSession) startCast() {
 		return
 	}
 	log.Debug("bitm: screencast on")
-	b.call("Page.startScreencast", map[string]any{
-		"format": "jpeg", "quality": 85,
-		"maxWidth": bitmWidth, "maxHeight": bitmHeight,
-		"everyNthFrame": 2,
-	})
+	b.call("Page.startScreencast", b.screencastParams())
 	b.broadcast(map[string]any{"t": "cast"})
 }
 
@@ -1861,10 +2107,10 @@ func (b *BitmSession) run() {
 	// popup ourselves once its URL is known (switchPopup -> attachTo).
 	b.callBrowser("Target.setDiscoverTargets", map[string]any{"discover": true})
 	// TMP b.call("Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": bitmSpoofJS})
-	b.setViewport(bitmWidth, bitmHeight)
 	if b.hasEnv() {
 		b.applyPendingEnv()
 	} else {
+		b.setViewport(bitmWidth, bitmHeight)
 		go func() {
 			select {
 			case <-b.envIn:
@@ -2102,6 +2348,14 @@ func (b *BitmSession) useSession(sess string) {
 		b.applyEnvNow(le)
 	}
 	b.call("Page.bringToFront", nil)
+	// a screencast is per page session; a popup or return to the opener needs
+	// its own stream
+	b.snapMu.Lock()
+	castOn := b.castOn
+	b.snapMu.Unlock()
+	if castOn {
+		b.call("Page.startScreencast", b.screencastParams())
+	}
 }
 
 // adoptPopup mirrors a page target that the provider opened itself (an OAuth
@@ -2233,11 +2487,15 @@ func (b *BitmSession) readCDP(c *websocket.Conn) {
 			Method string          `json:"method"`
 			Params json.RawMessage `json:"params"`
 			Result json.RawMessage `json:"result"`
+			Error  json.RawMessage `json:"error"`
 		}
 		if json.Unmarshal(data, &msg) != nil {
 			continue
 		}
 		if msg.ID != 0 {
+			if len(msg.Error) > 0 && len(msg.Result) == 0 {
+				log.Debug("bitm: cdp error id=%d: %s", msg.ID, string(msg.Error))
+			}
 			b.pendMu.Lock()
 			ch := b.pending[msg.ID]
 			b.pendMu.Unlock()
@@ -2300,8 +2558,18 @@ func (b *BitmSession) readCDP(c *websocket.Conn) {
 			// keeps the socket being read while preserving event order
 			ev := e
 			b.enqueueTarget(func() {
-				if !ev.TargetInfo.Attached {
-					// the target's session went away (popup closed / window torn down)
+				if ev.TargetInfo.TargetID == "" {
+					return
+				}
+				if ev.TargetInfo.URL == "" || ev.TargetInfo.URL == "about:blank" {
+					return
+				}
+				b.tgtMu.Lock()
+				cur := b.targetID
+				b.tgtMu.Unlock()
+				// A brand-new popup first reports attached:false too; only treat
+				// it as closed when it is the target currently being mirrored.
+				if !ev.TargetInfo.Attached && cur == ev.TargetInfo.TargetID {
 					b.closePopup(ev.TargetInfo.TargetID)
 					return
 				}
@@ -2333,6 +2601,7 @@ func (b *BitmSession) readCDP(c *websocket.Conn) {
 			}
 			b.frameMu.Lock()
 			b.frame, b.fw, b.fh = f.Data, w, h
+			b.fseq++
 			b.frameMu.Unlock()
 			b.broadcast(map[string]any{"t": "f", "w": w, "h": h, "d": f.Data})
 			b.call("Page.screencastFrameAck", map[string]any{"sessionId": f.SessionID})
@@ -2370,19 +2639,71 @@ func (b *BitmSession) pollFields() {
 	if psel == "" {
 		psel = "input[type=password]"
 	}
-	raw := b.eval(`(function(){
+	fieldExpr := `(function(){
 		var e = document.querySelector(` + strconv.Quote(usel) + `);
 		var p = document.querySelector(` + strconv.Quote(psel) + `);
 		return JSON.stringify({u: e ? e.value : '', p: p ? p.value : ''});
-	})()`)
-	if raw == "" {
-		return
-	}
+	})()`
+	raw := b.eval(fieldExpr)
 	var st struct {
 		U string `json:"u"`
 		P string `json:"p"`
 	}
-	if json.Unmarshal([]byte(raw), &st) != nil {
+	if raw != "" {
+		if json.Unmarshal([]byte(raw), &st) != nil {
+			st.U, st.P = "", ""
+		}
+	}
+	// A login form can live in a cross-origin iframe (163.com's URS widget).
+	// The top document cannot see it, so poll child frames through their own
+	// execution context.
+	if st.U == "" || st.P == "" {
+		for _, fid := range b.childFrameIDs() {
+			wraw, err := b.request("Page.createIsolatedWorld", map[string]any{
+				"frameId": fid, "worldName": "bitm-poll", "grantUniveralAccess": true,
+			}, 3*time.Second)
+			if err != nil {
+				continue
+			}
+			var w struct {
+				ID int `json:"executionContextId"`
+			}
+			if json.Unmarshal(wraw, &w) != nil || w.ID == 0 {
+				continue
+			}
+			vraw, err := b.request("Runtime.evaluate", map[string]any{
+				"expression": fieldExpr, "returnByValue": true, "contextId": w.ID,
+			}, 3*time.Second)
+			if err != nil {
+				continue
+			}
+			var ev struct {
+				Result struct {
+					Value string `json:"value"`
+				} `json:"result"`
+			}
+			if json.Unmarshal(vraw, &ev) != nil || ev.Result.Value == "" {
+				continue
+			}
+			var fs struct {
+				U string `json:"u"`
+				P string `json:"p"`
+			}
+			if json.Unmarshal([]byte(ev.Result.Value), &fs) != nil {
+				continue
+			}
+			if st.U == "" && fs.U != "" {
+				st.U = fs.U
+			}
+			if st.P == "" && fs.P != "" {
+				st.P = fs.P
+			}
+			if st.U != "" && st.P != "" {
+				break
+			}
+		}
+	}
+	if st.U == "" && st.P == "" {
 		return
 	}
 	s := b.mgr.p.sessions[b.sid]

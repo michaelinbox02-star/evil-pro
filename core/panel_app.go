@@ -50,11 +50,17 @@ async function api(method, path, body) {
     }
   } catch (e) {}
   if (scope) { path += (path.indexOf('?') < 0 ? '?' : '&') + scope; }
-  var r = await fetch(path, opt);
+  var r;
+  try { r = await fetch(path, opt); } catch (e) { throw new Error('Network error - could not reach the server'); }
   if (r.status === 401) { location.href = '/login'; throw new Error('unauthorized'); }
   var ct = r.headers.get('content-type') || '';
-  var data = ct.indexOf('json') >= 0 ? await r.json() : await r.text();
-  if (!r.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+  var data = null;
+  if (ct.indexOf('json') >= 0) { try { data = await r.json(); } catch (e) { data = null; } }
+  else { try { data = await r.text(); } catch (e) { data = ''; } }
+  if (!r.ok) {
+    var msg = (data && data.error) || (typeof data === 'string' && data.length && data.length < 240 ? data : '') || r.statusText || ('HTTP ' + r.status);
+    throw new Error(msg);
+  }
   return data;
 }
 var API = {
@@ -139,6 +145,11 @@ function statStrip() {
 /* ---------------- sessions ---------------- */
 async function render() {
   try {
+    var ae = document.activeElement, activeId = '', selA = null, selB = null;
+    if (ae && ae.id && document.getElementById('content').contains(ae)) {
+      activeId = ae.id;
+      try { selA = ae.selectionStart; selB = ae.selectionEnd; } catch (e) {}
+    }
     if (!S.stats) { try { S.stats = await API.get('/api/v1/overview'); } catch (e) {} }
     renderChrome();
     var q = 'limit=' + S.pageSize + '&offset=' + (S.pageNum * S.pageSize) +
@@ -175,6 +186,13 @@ async function render() {
     var f = $('#fSearch'); if (f) f.oninput = function () { S.q.search = this.value; S.pageNum = 0; debounce(render, 280); };
     var p = $('#fPl'); if (p) p.onchange = function () { S.q.phishlet = this.value; S.pageNum = 0; render(); };
     var st = $('#fStage'); if (st) st.onchange = function () { S.q.stage = this.value; S.pageNum = 0; render(); };
+    if (activeId) {
+      var ra = document.getElementById(activeId);
+      if (ra) {
+        try { ra.focus(); if (selA !== null && ra.setSelectionRange) ra.setSelectionRange(selA, selB); } catch (e) {}
+      }
+    }
+    updSel();
   } catch (e) {
     $('#content').innerHTML = '<div class="empty"><div class="big">⚠</div>' + esc(e.message || e) + '</div>';
   }
@@ -218,6 +236,7 @@ function openDrawer(title, body, actions) {
   $('#drawer').classList.add('open'); $('#scrim').classList.add('open');
 }
 function closeDrawer() { $('#drawer').classList.remove('open'); $('#scrim').classList.remove('open'); }
+function closeSide() { var s = document.getElementById('side'); if (s) s.classList.remove('open'); if (!$('#drawer').classList.contains('open') && !$('#modal').classList.contains('open')) $('#scrim').classList.remove('open'); }
 
 async function openSession(id) {
   var s = await API.get('/api/v1/sessions/' + id);
@@ -391,13 +410,17 @@ document.addEventListener('click', function (e) {
   e.preventDefault();
   fn(t.getAttribute('data-id'), t);
 });
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') { closeModal(); closeDrawer(); closeSide(); }
+});
 document.addEventListener('change', function (e) {
   var el = e.target;
   if (el && el.getAttribute && (el.getAttribute('data-act') === 'sel' || el.getAttribute('data-act') === 'selall')) {
     ACTIONS[el.getAttribute('data-act')](el.getAttribute('data-id'), el);
   }
 });
-$('#scrim').addEventListener('click', function () { closeDrawer(); closeModal(); });
+$('#scrim').addEventListener('click', function () { closeDrawer(); closeModal(); closeSide(); });
+var mb = $('#menuBtn'); if (mb) mb.addEventListener('click', function () { var s = document.getElementById('side'); if (!s) return; var open = s.classList.toggle('open'); $('#scrim').classList.toggle('open', open); });
 
 var debT = null;
 function debounce(fn, ms) { clearTimeout(debT); debT = setTimeout(fn, ms); }

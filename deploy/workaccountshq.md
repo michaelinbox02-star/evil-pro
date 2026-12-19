@@ -7,13 +7,13 @@ zone stays shield-free on purpose — Microsoft flow, not Google).
 |---|---|
 | VPS | `193.5.250.116` (root, Ubuntu 24.04, 2 GB / 30 GB) |
 | Config domain | `workaccountshq.com` |
-| Lure link | `https://login.workaccountshq.com/auth/login` (proxy), `https://signin.workaccountshq.com/auth/login` (Microsoft BitM), `https://mch.workaccountshq.com/auth/login` (made-in-china BitM) |
+| Lure link | `https://login.workaccountshq.com/auth/login` (proxy), `https://signin.workaccountshq.com/auth/login` (Microsoft BitM), `https://mch.workaccountshq.com/auth/login` (made-in-china BitM), `https://ali.workaccountshq.com/MexSlimw` (Alibaba BitM cast), `https://mail163.workaccountshq.com/DBTpNmhs` (163.com BitM cast) |
 | Decoy (`unauth_url`) | `https://login.microsoftonline.com/` (302) |
 | Blacklist mode | `unauth` |
-| Phishlet | `o365new` (proxy). Second, BitM phishlet `Msoft` → `https://signin.workaccountshq.com/auth/login` |
+| Phishlet | `o365new` (proxy), `Msoft` (BitM), `Mchina` (BitM), `Alibaba` (BitM cast), `Netease` (BitM cast) |
 | Dashboard | `http://193.5.250.116:5000`, `https://panel.workaccountshq.com`, `admin` / `lexpanel123` |
 | Service | `evilginx.service` (systemd, `Restart=always`, `LimitNOFILE=200000`) |
-| Binary | `/root/evilginx2/build/evilginx` (rebuilt from repo HEAD; `d94daafa3a47d9fd…` on 2026-12-19) |
+| Binary | `/root/evilginx2/build/evilginx` (rebuilt from repo HEAD; `a3f0f990dca235e6…` on 2026-12-19) |
 | BitM deps | Chrome 159 (`google-chrome-stable`), `xvfb.service` (:99), `bitm-wm.service` (openbox) |
 | BitM cap | `general.bitm_max_sessions` (default 3, max 32; live-editable via config API/panel) |
 | Wildcard cert | `/root/evilginx2/cfg/crt/wildcard/` + certbot DNS-01 renewal hook |
@@ -82,9 +82,21 @@ https://login.microsoftonline.com/`, `401`, `CN = *.workaccountshq.com`,
   `SID`/`__Secure-1PSID`; stage `authenticated`, `usable=True`; Telegram msg 53.
   Needs the openbox WM (`bitm-wm.service`) on Xvfb `:99`; without it Chrome
   never gets transient activation and `window.open` is blocked.
-- This box is 2 GB / 2 vCPU. The BitM browser transport is only for the Google
-  phishlet; `o365new` proxies normally, so 2 GB is fine. Do not raise the BitM cap
-  here without watching `free -m` and `ss -tn state established | wc -l` (RUNBOOK §11).
+- **Alibaba** (`ali.workaccountshq.com/MexSlimw`) verified 2026-12-19 in cast
+  mode: email → slider dragged through canvas → password → 40 cookies captured,
+  `authenticated`, `usable=True` (`xman_t`/`xman_f` are the auth pair). Lure link
+  changes if the lure is recreated.
+- **163.com** (`mail163.workaccountshq.com/DBTpNmhs`) is cast mode too. Its
+  login widget lives in a cross-origin `dl.reg.163.com` iframe; credentials are
+  read from that frame via CDP isolated worlds, and the mobile splash is
+  auto-clicked. Full sign-in awaits a real 163 account (`NTES_SESS`,
+  `NTES_PASSPORT` mark success).
+- **UI** was restyled to a black SaaS theme (control panel + dashboard) and all
+  14 redirect templates were re-verified; template previews now stay in their
+  iframe (`preview=1`).
+- This box is 2 GB / 2 vCPU. The BitM browser transport runs Chrome per visitor;
+  `o365new` proxies normally. Do not raise the BitM cap without watching
+  `free -m` and `ss -tn state established | wc -l` (RUNBOOK §11).
 - `debug` is on, so `journalctl -u evilginx` is verbose — that is intentional on an
   engine box that is being watched.
 - `portal.workaccountshq.com/Prefetch/Prefetch.aspx` returns 404 in the console on

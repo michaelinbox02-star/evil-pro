@@ -142,6 +142,10 @@ type Phishlet struct {
 	bitmCookieDomains []string
 	bitmAuto          []BitmAuto
 	bitmDoneURL       string
+	// bitmCast renders the remote page by pixel screencast instead of mirroring
+	// its DOM. Used by sites whose login is built from cross-origin iframes or
+	// drag-captcha sliders that a DOM mirror cannot drive reliably.
+	bitmCast bool
 }
 
 type ConfigParam struct {
@@ -284,6 +288,7 @@ func (p *Phishlet) Clear() {
 	p.bitmCookieDomains = nil
 	p.bitmAuto = nil
 	p.bitmDoneURL = ""
+	p.bitmCast = false
 }
 
 func (p *Phishlet) LoadFromFile(site string, path string, customParams *map[string]string) error {
@@ -311,6 +316,7 @@ func (p *Phishlet) LoadFromFile(site string, path string, customParams *map[stri
 	p.bitmCookieDomains = cleanStrings(c.GetStringSlice("bitm_cookie_domains"))
 	p.bitmAuto = parseBitmAuto(c)
 	p.bitmDoneURL = strings.TrimSpace(c.GetString("bitm_done_url"))
+	p.bitmCast = c.GetBool("bitm_cast")
 	p.Version, err = p.parseVersion(c.GetString("min_ver"))
 	if err != nil {
 		return err
