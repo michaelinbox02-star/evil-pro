@@ -178,8 +178,8 @@ func TestBitmDoneURL(t *testing.T) {
 
 func TestAlibabaBitmProfile(t *testing.T) {
 	p := loadBitmProfile(t, filepath.Join("..", "phishlets", "Alibaba.yaml"))
-	if !p.Bitm || !p.bitmCast {
-		t.Fatal("Alibaba must be bitm + bitm_cast")
+	if !p.Bitm || p.bitmCast {
+		t.Fatal("Alibaba must be bitm (native DOM mirror, not cast)")
 	}
 	if p.login.domain != "login.alibaba.com" {
 		t.Fatalf("login domain wrong: %q", p.login.domain)
@@ -204,8 +204,8 @@ func TestAlibabaBitmProfile(t *testing.T) {
 
 func TestNeteaseBitmProfile(t *testing.T) {
 	p := loadBitmProfile(t, filepath.Join("..", "phishlets", "Netease.yaml"))
-	if !p.Bitm || !p.bitmCast {
-		t.Fatal("Netease must be bitm + bitm_cast")
+	if !p.Bitm || p.bitmCast {
+		t.Fatal("Netease must be bitm (native DOM mirror, not cast)")
 	}
 	if p.login.domain != "mail.163.com" {
 		t.Fatalf("login domain wrong: %q", p.login.domain)

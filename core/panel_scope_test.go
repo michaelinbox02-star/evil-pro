@@ -66,6 +66,46 @@ func TestScopeKeyIsStableAndDistinct(t *testing.T) {
 	}
 }
 
+func TestViewerPhishletScope(t *testing.T) {
+	cfg := &Config{general: &GeneralConfig{DashboardUsers: []DashboardUser{
+		{Username: "alice", Password: "pw", Phishlets: []string{"Alibaba", "Mchina"}},
+		{Username: "bob", Password: "pw2", Phishlets: []string{"Alibaba"}},
+		{Username: "nobody", Password: "pw3"},
+	}}}
+	ds := &DashboardServer{config: &DashboardConfig{Username: "admin", Password: "adminpw"}, cfg: cfg}
+	sessions := []*database.Session{
+		{Id: 1, Phishlet: "Alibaba"},
+		{Id: 2, Phishlet: "Mchina"},
+		{Id: 3, Phishlet: "Netease"},
+	}
+	r := httptest.NewRequest("GET", "/api/v1/sessions", nil)
+	r.SetBasicAuth("alice", "pw")
+	got := ds.filterSessionsForRequest(r, sessions)
+	if len(got) != 2 || got[0].Phishlet == "Netease" || got[1].Phishlet == "Netease" {
+		t.Fatalf("viewer should only see its phishlets, got %+v", got)
+	}
+	if ds.inScope(r, sessions[2]) {
+		t.Fatal("viewer must not see a foreign phishlet")
+	}
+	if !ds.inScope(r, sessions[0]) {
+		t.Fatal("viewer must see an allowed phishlet")
+	}
+
+	// empty phishlet list means no access at all
+	rn := httptest.NewRequest("GET", "/api/v1/sessions", nil)
+	rn.SetBasicAuth("nobody", "pw3")
+	if got := ds.filterSessionsForRequest(rn, sessions); len(got) != 0 {
+		t.Fatalf("empty allowed list should hide every session, got %d", len(got))
+	}
+
+	// the global admin remains unrestricted
+	ra := httptest.NewRequest("GET", "/api/v1/sessions", nil)
+	ra.SetBasicAuth("admin", "adminpw")
+	if got := ds.filterSessionsForRequest(ra, sessions); len(got) != 3 {
+		t.Fatalf("admin should see every session, got %d", len(got))
+	}
+}
+
 func TestLureScopeByBasicAuth(t *testing.T) {
 	l := &Lure{Id: "lure-a", Hostname: "login.example.test", Path: "/auth/login", ViewUser: "buyer", ViewPass: "s3cret"}
 	other := &Lure{Id: "lure-b", Hostname: "other.example.test", Path: "/x"}

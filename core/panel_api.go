@@ -221,9 +221,7 @@ func (ds *DashboardServer) handleOverview(w http.ResponseWriter, r *http.Request
 		return
 	}
 	sessions := ds.cachedSessions()
-	if l, ok := ds.scopeFromRequest(r); ok {
-		sessions = ds.scopedSessionList(l, sessions)
-	}
+	sessions = ds.filterSessionsForRequest(r, sessions)
 
 	withTokens := 0
 	authenticated := 0
@@ -304,6 +302,21 @@ func (ds *DashboardServer) handleOverview(w http.ResponseWriter, r *http.Request
 		topCountries = topCountries[:8]
 	}
 
+	enabledCount := len(ds.cfg.GetEnabledSites())
+	lureCount := ds.cfg.GetLureCount()
+	if _, allowed, restricted := ds.phishletScopeFromRequest(r); restricted {
+		enabledCount, lureCount = 0, 0
+		for _, name := range ds.cfg.GetEnabledSites() {
+			if allowed[name] {
+				enabledCount++
+			}
+		}
+		for _, l := range ds.cfg.lures {
+			if l != nil && allowed[l.Phishlet] {
+				lureCount++
+			}
+		}
+	}
 	writeJSON(w, 200, map[string]interface{}{
 		"total_sessions":    len(sessions),
 		"with_tokens":       withTokens,
@@ -318,8 +331,8 @@ func (ds *DashboardServer) handleOverview(w http.ResponseWriter, r *http.Request
 		"timeline":          timeline,
 		"top_phishlets":     topPhishlets,
 		"top_countries":     topCountries,
-		"enabled_phishlets": len(ds.cfg.GetEnabledSites()),
-		"lures":             ds.cfg.GetLureCount(),
+		"enabled_phishlets": enabledCount,
+		"lures":             lureCount,
 	})
 }
 
@@ -409,9 +422,7 @@ func (ds *DashboardServer) handleSessions(w http.ResponseWriter, r *http.Request
 		return
 	}
 	sessions := ds.cachedSessions()
-	if l, ok := ds.scopeFromRequest(r); ok {
-		sessions = ds.scopedSessionList(l, sessions)
-	}
+	sessions = ds.filterSessionsForRequest(r, sessions)
 
 	q := r.URL.Query()
 	search := strings.ToLower(strings.TrimSpace(q.Get("search")))
@@ -556,6 +567,15 @@ func (ds *DashboardServer) handleSessionDelete(w http.ResponseWriter, r *http.Re
 		jsonErr(w, 400, "invalid session id")
 		return
 	}
+	s, err := ds.db.GetSessionById(id)
+	if err != nil {
+		jsonErr(w, 404, "session not found")
+		return
+	}
+	if !ds.inScope(r, s) {
+		jsonErr(w, 404, "session not found")
+		return
+	}
 	if err := ds.db.DeleteSessionById(id); err != nil {
 		jsonErr(w, 500, err.Error())
 		return
@@ -573,6 +593,10 @@ func (ds *DashboardServer) handleSessionsBulkDelete(w http.ResponseWriter, r *ht
 	}
 	deleted := 0
 	for _, id := range payload.Ids {
+		s, err := ds.db.GetSessionById(id)
+		if err != nil || !ds.inScope(r, s) {
+			continue
+		}
 		if err := ds.db.DeleteSessionById(id); err == nil {
 			deleted++
 		}
@@ -588,6 +612,9 @@ func (ds *DashboardServer) handleSessionsClear(w http.ResponseWriter, r *http.Re
 	}
 	deleted := 0
 	for _, s := range sessions {
+		if !ds.inScope(r, s) {
+			continue
+		}
 		if err := ds.db.DeleteSessionById(s.Id); err == nil {
 			deleted++
 		}
@@ -602,9 +629,7 @@ func (ds *DashboardServer) handleSessionsExport(w http.ResponseWriter, r *http.R
 		return
 	}
 	sessions := ds.cachedSessions()
-	if l, ok := ds.scopeFromRequest(r); ok {
-		sessions = ds.scopedSessionList(l, sessions)
-	}
+	sessions = ds.filterSessionsForRequest(r, sessions)
 	sort.Slice(sessions, func(i, j int) bool { return sessions[i].CreateTime > sessions[j].CreateTime })
 
 	format := r.URL.Query().Get("format")
@@ -764,8 +789,12 @@ func (ds *DashboardServer) phishletDTO(name string, pl *Phishlet) map[string]int
 }
 
 func (ds *DashboardServer) handlePhishlets(w http.ResponseWriter, r *http.Request) {
+	_, allowed, restricted := ds.phishletScopeFromRequest(r)
 	out := []map[string]interface{}{}
 	for _, name := range ds.cfg.GetPhishletNames() {
+		if restricted && !allowed[name] {
+			continue
+		}
 		pl, err := ds.cfg.GetPhishlet(name)
 		if err != nil {
 			continue
@@ -1335,8 +1364,12 @@ func (ds *DashboardServer) lureDTO(i int, l *Lure) map[string]interface{} {
 }
 
 func (ds *DashboardServer) handleLures(w http.ResponseWriter, r *http.Request) {
+	_, allowed, restricted := ds.phishletScopeFromRequest(r)
 	out := []map[string]interface{}{}
 	for i, l := range ds.cfg.lures {
+		if restricted && !allowed[l.Phishlet] {
+			continue
+		}
 		dto := ds.lureDTO(i, l)
 		if l.Id != "" {
 			host, path := ds.lureLanding(l)
@@ -2405,6 +2438,7 @@ func (ds *DashboardServer) handleConfigGet(w http.ResponseWriter, r *http.Reques
 			"dashboard_sub":      c.GetDashboardSubdomain(),
 			"dashboard_user":     c.GetDashboardUser(),
 			"dashboard_pass_set": c.GetDashboardPass() != "",
+			"dashboard_users":    ds.dashboardUsersDTO(),
 			"turnstile_site_key": c.GetTurnstileSiteKey(),
 			"turnstile_set":      c.GetTurnstileSecretKey() != "",
 			"front":              c.GetFront(),
@@ -2433,6 +2467,98 @@ func (ds *DashboardServer) handleConfigGet(w http.ResponseWriter, r *http.Reques
 			"mode": c.GetBlacklistMode(),
 		},
 	})
+}
+
+type dashboardUserDTO struct {
+	Username    string   `json:"username"`
+	Phishlets   []string `json:"phishlets"`
+	PasswordSet bool     `json:"password_set"`
+}
+
+func (ds *DashboardServer) dashboardUsersDTO() []dashboardUserDTO {
+	users := ds.cfg.GetDashboardUsers()
+	out := make([]dashboardUserDTO, 0, len(users))
+	for _, u := range users {
+		out = append(out, dashboardUserDTO{
+			Username:    u.Username,
+			Phishlets:   append([]string{}, u.Phishlets...),
+			PasswordSet: u.Password != "",
+		})
+	}
+	return out
+}
+
+func (ds *DashboardServer) handleDashboardUsersGet(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]interface{}{"users": ds.dashboardUsersDTO()})
+}
+
+func (ds *DashboardServer) handleDashboardUsersSet(w http.ResponseWriter, r *http.Request) {
+	ds.opMu.Lock()
+	defer ds.opMu.Unlock()
+	var payload struct {
+		Users []struct {
+			Username  string   `json:"username"`
+			Password  string   `json:"password"`
+			Phishlets []string `json:"phishlets"`
+		} `json:"users"`
+	}
+	if err := readJSON(r, &payload); err != nil {
+		jsonErr(w, 400, "invalid body")
+		return
+	}
+	adminUser, _ := ds.creds()
+	existing := map[string]DashboardUser{}
+	for _, u := range ds.cfg.GetDashboardUsers() {
+		existing[u.Username] = u
+	}
+	known := map[string]bool{}
+	for _, n := range ds.cfg.GetPhishletNames() {
+		known[n] = true
+	}
+	seen := map[string]bool{}
+	out := make([]DashboardUser, 0, len(payload.Users))
+	for _, in := range payload.Users {
+		name := strings.TrimSpace(in.Username)
+		if name == "" {
+			continue
+		}
+		if seen[name] {
+			jsonErr(w, 400, "duplicate dashboard user: "+name)
+			return
+		}
+		if adminUser != "" && name == adminUser {
+			jsonErr(w, 400, "username "+name+" is reserved for the dashboard admin")
+			return
+		}
+		pass := in.Password
+		if pass == "" {
+			if old, ok := existing[name]; ok {
+				pass = old.Password
+			}
+		}
+		if pass == "" {
+			jsonErr(w, 400, "password is required for "+name)
+			return
+		}
+		plSet := map[string]bool{}
+		pls := []string{}
+		for _, raw := range in.Phishlets {
+			p := strings.TrimSpace(raw)
+			if p == "" || plSet[p] {
+				continue
+			}
+			if !known[p] {
+				jsonErr(w, 400, "unknown phishlet for "+name+": "+p)
+				return
+			}
+			plSet[p] = true
+			pls = append(pls, p)
+		}
+		seen[name] = true
+		out = append(out, DashboardUser{Username: name, Password: pass, Phishlets: pls})
+	}
+	ds.cfg.SetDashboardUsers(out)
+	writeJSON(w, 200, map[string]interface{}{"status": "ok", "users": ds.dashboardUsersDTO()})
 }
 
 func maskSecret(s string) string {

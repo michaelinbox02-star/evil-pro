@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -243,6 +244,53 @@ func (a *App) localPhishletsMeta() []map[string]interface{} {
 
 func (a *App) handleLocalPhishlets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]interface{}{"phishlets": a.localPhishletsMeta()})
+}
+
+// handlePhishletsSync pushes every local phishlets/*.yaml to the server and
+// refreshes the engine, so a server missing phishlets can be brought in line
+// from the control panel without reinstalling.
+func (a *App) handlePhishletsSync(w http.ResponseWriter, r *http.Request) {
+	p := a.store.Get(r.PathValue("id"))
+	if p == nil {
+		jsonErr(w, 404, "profile not found")
+		return
+	}
+	j := a.StartSyncPhishlets(p)
+	writeJSON(w, 200, map[string]string{"job": j.ID})
+}
+
+// handlePhishletUpload writes one phishlet YAML to the server's phishlets dir,
+// keeps a copy in the local repo, and reloads the engine.
+func (a *App) handlePhishletUpload(w http.ResponseWriter, r *http.Request) {
+	p := a.store.Get(r.PathValue("id"))
+	if p == nil {
+		jsonErr(w, 404, "profile not found")
+		return
+	}
+	var b struct {
+		Name string `json:"name"`
+		YAML string `json:"yaml"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		jsonErr(w, 400, "invalid body")
+		return
+	}
+	if strings.TrimSpace(b.YAML) == "" {
+		jsonErr(w, 400, "YAML is empty")
+		return
+	}
+	name := strings.TrimSpace(b.Name)
+	if m := regexp.MustCompile(`(?m)^\s*name:\s*["']?([^"'\s#]+)`).FindStringSubmatch(b.YAML); len(m) > 1 {
+		name = m[1]
+	}
+	name = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(name), ".yaml"), ".yml")
+	validName := regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+	if name == "" || !validName.MatchString(name) {
+		jsonErr(w, 400, "phishlet name must be 1-64 letters, digits, dot, dash or underscore (or set name: in the YAML)")
+		return
+	}
+	j := a.StartUploadPhishlet(p, name+".yaml", []byte(b.YAML))
+	writeJSON(w, 200, map[string]string{"job": j.ID, "name": name})
 }
 
 // handleProfileVersion compares the server's binary with the local build.

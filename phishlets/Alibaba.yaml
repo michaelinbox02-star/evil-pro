@@ -2,11 +2,10 @@ name: "Alibaba"
 author: "evil-pro"
 min_ver: "3.5.0"
 # Alibaba's sign-in is an xman React SPA with a slider captcha between the
-# email and password steps. The slider lives in a same-origin iframe and needs
-# real pointer movement, so render the remote browser as a pixel stream
-# (bitm_cast) and relay press/drag/release instead of mirroring the DOM.
+# email and password steps. Mirror its DOM like the other BitM phishlets; the
+# engine detects the slider handle (#nc_1_n1z) and solves it with an eased
+# pointer drag, and the shell relays manual drags as a fallback.
 bitm: true
-bitm_cast: true
 
 proxy_hosts:
   - { phish_sub: "ali", orig_sub: "login", domain: "alibaba.com", session: true, is_landing: true, auto_filter: false }

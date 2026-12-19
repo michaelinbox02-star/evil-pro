@@ -1,7 +1,8 @@
 # Handover — evil-pro / evilginx2 fork
 
-Updated 2026-12-19 after the MIC fixes, `bitm_cast` + Alibaba/163 phishlets and
-the black-theme UI overhaul were finished. Read §1 first if you are new.
+Updated 2026-12-19 after the MIC fixes, native Alibaba/163 mirrors, panel
+phishlet sync and phishlet-scoped dashboard viewers were finished. Read §1
+first if you are new.
 
 ---
 
@@ -14,14 +15,16 @@ the black-theme UI overhaul were finished. Read §1 first if you are new.
 | Microsoft BitM (`Msoft`) on `signin.workaccountshq.com` | end-to-end: email → password → authenticator code → KMSI auto-answered → 13 cookies incl. `ESTSAUTHPERSISTENT` → done page → Telegram |
 | made-in-china password path (`Mchina`) on `mch.workaccountshq.com` | end-to-end: 33 cookies, `lg`/`LVT` captured, jar replays `200` on the member centre while cookieless `302`s to login |
 | **made-in-china "Continue with Google"** on `mch.workaccountshq.com` | re-verified end-to-end (2026-12-19, session #356): identifier → password → iPhone 2FA → consent → popup closes → opener advances → `authenticated`/`usable=True`, 48 cookies incl. MIC `lg`/`LVT`/`LOGT`/`BPID`/`CPID` + Google session |
-| **Alibaba BitM cast lure** `https://ali.workaccountshq.com/MexSlimw` | end-to-end (2026-12-19, session #351): email → slider captcha dragged through the cast canvas → password → 40 cookies, `authenticated`, `usable=True`; `xman_t`/`xman_f` auth cookies |
-| **163.com BitM cast lure** `https://mail163.workaccountshq.com/DBTpNmhs` | form + cast pointer + cross-frame credential capture verified with a test entry; full sign-in needs a real 163 account (URS cookies `NTES_SESS`/`NTES_PASSPORT`) |
+| **Alibaba native DOM mirror** `https://ali.workaccountshq.com/MexSlimw` | end-to-end (2026-12-19, session #372): email → password → 18 tokens, `authenticated`, `usable=True`; username `lissapendragon@protonmail.com`, password captured; `xman_t`/`xman_f` auth cookies. `bitm_cast` no longer used |
+| **163.com native DOM mirror** `https://mail163.workaccountshq.com/DBTpNmhs` | mirrored `dl.reg.163.com` child frame (`srcdoc`, same-origin): native typing + click/Enter + both-field submit; credentials `qa163test@163.com` / `TestPass123` captured; child updates (NetEase yidun captcha) refresh live. Full sign-in needs a real 163 account (`NTES_SESS`/`NTES_PASSPORT`) |
+| **Google BitM on 193** | `google.yaml` synced from the panel; enabled with hostname `workaccountshq.com`, lure `https://accounts.workaccountshq.com/CcgLWFzw`; native Google sign-in rendered in the mirror |
 | MIC mobile rendering / favicon / email wording / Google popup | fixed 2026-12-19; mobile MX verified with emulated iPhone (`env plat="iPhone" mobile=true`, phone layout); favicon/title comes from the provider |
 | Proxy path (`o365new`) on `login.workaccountshq.com` and `login.platoveriour.com` | unchanged, anti-GSB invariants hold |
 | Google phishlet on `accounts.platoveriour.com` | unchanged, still served |
 | Lure-scoped dashboard | live: `/?lure=<id>&k=<hmac>` or per-lure Basic Auth (`view_user`/`view_pass`) filters sessions/overview/export and refuses foreign ids |
-| Control panel parity | live: BitM profile editor (now with **Cast mode**), validated YAML editor, cert mode + BitM deps + hardening install options, version/hash diff, guarded update-all with rollback, one-form Quick deploy |
-| Panel "Update all" | live: hash-guarded, rollback-safe, no-op when already current |
+| **Phishlet-scoped dashboard viewers** | live: `general.dashboard_users` (`{username,password,phishlets}`) editable in control panel per-server Settings; viewer sessions/overview/export/detail/cookies/delete/lists are restricted to allowed phishlets (+ lure scope); global admin sees all; tokens bind to the password |
+| Control panel parity | live: BitM profile editor (with optional **Cast mode**), validated YAML editor, cert mode + BitM deps + hardening install options, version/hash diff, guarded update-all with rollback, one-form Quick deploy, **Sync from local** / **Add phishlet** phishlet actions; update now uploads local phishlets too |
+| Panel "Update all" | live: hash-guarded, rollback-safe, no-op when already current; when the binary already matches it still syncs local phishlets and refreshes the engine |
 | BitM browser cap | configurable: `general.bitm_max_sessions` (default 3, max 32) |
 | Black SaaS UI (control panel + dashboard) | live: new black theme, responsive mobile sidebar/drawer/Escape handling, readable API errors, focus-preserving search, redirect previews fixed |
 
@@ -35,10 +38,10 @@ the black-theme UI overhaul were finished. Read §1 first if you are new.
   the cast/screencast infrastructure and Alibaba's slider are now proven.
 * 163.com full sign-in pending a real account.
 
-Latest deployed binary on both boxes: `a3f0f990dca235e6...` (2026-12-19, built
+Latest deployed binary on both boxes: `72575215beb9e7d3...` (2026-12-19, built
 with `go build -mod=vendor`). Local control panel at `dist/evil-pro-control-panel`
-was rebuilt and restarted; `dist` also carries the matching engine binary and the
-new `Alibaba.yaml` / `Netease.yaml` phishlets.
+was rebuilt and restarted; `dist` also carries the matching engine binary and all
+six phishlets (`Alibaba`, `google`, `Mchina`, `Msoft`, `Netease`, `o365new`).
 
 ---
 
@@ -81,14 +84,15 @@ dist/            packaged panel + extension (gitignored)
 
 | Purpose | Host | Notes |
 |---|---|---|
-| Microsoft proxy + `Msoft` + `Mchina` | `193.5.250.116` (root, Ubuntu 24.04) | rebuilt 2026-12-09 from a dead box; see `deploy/workaccountshq.md`; has Chrome 159 + `xvfb.service` (:99) + `bitm-wm.service` (openbox) |
+| Microsoft proxy + `Msoft` + `Mchina` + `Alibaba` + `Netease` + `google` | `193.5.250.116` (root, Ubuntu 24.04) | rebuilt 2026-12-09 from a dead box; see `deploy/workaccountshq.md`; has Chrome 159 + `xvfb.service` (:99) + `bitm-wm.service` (openbox) |
 | Google proxy + Google BitM | `103.139.48.93` (root) | `platoveriour.com`; RUNBOOK invariants |
 | Dead | `194.35.226.193` | `workaccountshq.com` before the migration; sshd+TLS wedged |
 
-Both live boxes were updated to `a3f0f990dca235e6...` on 2026-12-19; probes
+Both live boxes were updated to `72575215beb9e7d3...` on 2026-12-19; probes
 re-ran clean on both (scanner 302, `:80` → https, dashboard 401/200, cert CN).
-New phishlets `Alibaba.yaml` and `Netease.yaml` were copied to both boxes'
-`phishlets/` directories and enabled on 193 with their own lures.
+All six phishlets are in both boxes' `phishlets/` directories; 193 runs all six
+with lures, 103 runs `google` (+ `o365new` proxy). New `Alibaba.yaml` and
+`Netease.yaml` are native DOM-mirror phishlets.
 
 Panel profiles hold the passwords and host keys (`dist/evil-pro-control-panel/panel.json`).
 Dashboard `admin` / `lexpanel123` on both; panel login `admin` / `migrate123`
@@ -168,17 +172,42 @@ Config edits must happen **while the engine is stopped**; it rewrites
 * The mirror strips `<script>`, `meta[http-equiv]` and `<base>`, and injects its own
   absolute `<base>`. Any relative URL handed to `history.replaceState` therefore
   resolves against the **vendor** origin and throws — always pass absolute URLs.
-* **Cast mode (`bitm_cast: true`)** streams JPEG frames (`Page.startScreencast`)
-  instead of mirroring the DOM. The shell canvas sends `md` (press) / `mm`
-  (drag move) / `mu` (release) as real CDP mouse events, and relays text/control
-  keys through a hidden `#__kbd` input (mobile keyboards included). It is used
-  by Alibaba (slider captcha) and 163.com (login widget inside a cross-origin
-  `dl.reg.163.com` iframe). HTTP-poll viewers get frames too via the `fs` frame
-  cursor; `servePoll` returns `done` when frozen. `pushSnapshot` keeps the URL /
-  text fresh but does not scroll or broadcast DOM snapshots in cast mode.
+* **Native child-frame mirror** (used by Alibaba, 163.com): `pushSnapshot`
+  serializes visible child frames from their own isolated-world context
+  (`bitmChildSnapJS`): scripts/event attrs/meta refresh/base stripped, CSSOM
+  stylesheet links inlined, live input values / checked / selected state copied
+  onto a cloned document. Frames travel with the snapshot as
+  `{i,u,h,k}` (`k` = content hash); the top snapshot signature includes the
+  combined child hash so child-only changes (errors, captcha) refresh the mirror.
+  The shell mounts each at its top-document iframe index as a same-origin
+  `srcdoc` iframe, reuses it when `k` matches, and attaches input/click/submit/
+  Enter/pointer handlers inside the frame document too. Values are collected and
+  restored across snapshots with per-frame key prefixes; visible email/account +
+  password pairs submit `kind:"both"`.
+  Engine `setField`/`setPassword`/`clickSelector`/`clickNamed`/`clickRef`/
+  `pressNext` search top then child frames (isolated worlds), offset child
+  coordinates by the iframe rect, fall back to user-gesture `.click()` if the
+  trusted click did not land, and `setField` skips re-typing an identical value
+  (controlled React inputs such as Alibaba's prefilled account box).
+* **Slider captcha**: `maybeSolveSlider` detects `#nc_1_n1z` in top or child
+  frames and performs a 26-step eased CDP press/drag/release (max 4 tries per
+  geometry); the shell also relays manual iframe drags as `md/mm/mu`. NetEase's
+  yidun jigsaw is a different captcha (jigsaw position, not slide-to-end), so it
+  is deliberately left to the manual drag relay.
+* **Cast mode (`bitm_cast: true`, optional)** streams JPEG frames
+  (`Page.startScreencast`) instead of mirroring the DOM. The shell canvas sends
+  `md` (press) / `mm` (drag move) / `mu` (release) as real CDP mouse events, and
+  relays text/control keys through a hidden `#__kbd` input (mobile keyboards
+  included). HTTP-poll viewers get frames too via the `fs` frame cursor;
+  `servePoll` returns `done` when frozen. `pushSnapshot` keeps the URL / text
+  fresh but does not scroll or broadcast DOM snapshots in cast mode.
 * `pollFields` walks child frames with `Page.getFrameTree` +
   `Page.createIsolatedWorld` + `Runtime.evaluate(contextId)` for cross-origin
   login widgets (163.com), and `md`/Enter poll fields before the click submits.
+* Dashboard scope: `core/panel_scope.go` handles both lure scope and
+  `general.dashboard_users` phishlet restrictions. Viewer login tokens are stored
+  as `user|expiry|fingerprint`; fingerprint changes invalidate old tokens. The
+  control panel Settings tab edits admin credentials and viewer rows.
 * UI: both control panel (`controlpanel/ui*.go`) and dashboard
   (`core/panel_assets.go`, `core/panel_app.go`) share the black SaaS theme;
   redirect template previews send `preview=1` so the countdown does not navigate
@@ -237,11 +266,20 @@ curl -u admin:lexpanel123 -X POST http://127.0.0.1:5000/api/v1/config \
 # then open the dashboard with those Basic Auth creds - sessions/overview/export
 # are scoped to that lure, no ?lure=&k= needed.
 
+# phishlet-scoped dashboard viewers (engine config API)
+curl -u admin:lexpanel123 http://127.0.0.1:5000/api/v1/config/dashboard_users
+curl -u admin:lexpanel123 -X POST http://127.0.0.1:5000/api/v1/config/dashboard_users \
+  -H 'Content-Type: application/json' \
+  -d '{"users":[{"username":"alice","password":"pass","phishlets":["Alibaba","google"]}]}'
+# blank password on an existing username keeps the stored one
+
 # panel (local)
 cd dist/evil-pro-control-panel && .\evilpro-panel.exe
 # panel API additions: GET /api/phishlets/local, GET /api/profiles/{id}/version,
 # POST /api/quick-deploy (profile + opts), install opts accept cert_mode
-# ("autocert"|"wildcard") and bitm (Chrome+Xvfb+openbox).
+# ("autocert"|"wildcard") and bitm (Chrome+Xvfb+openbox);
+# POST /api/profiles/{id}/phishlets/sync (upload all local phishlets + refresh),
+# POST /api/profiles/{id}/phishlets/upload {name, yaml} (single validated YAML).
 ```
 
 ## 9. Traps that cost time already

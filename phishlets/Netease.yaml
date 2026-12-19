@@ -2,12 +2,10 @@ name: "Netease"
 author: "evil-pro"
 min_ver: "3.5.0"
 # 163.com's webmail sign-in is a URS login widget rendered in a cross-origin
-# iframe (dl.reg.163.com) on mail.163.com, with its own fingerprint and a
-# slider captcha. Serve the page as a pixel stream (bitm_cast) so the widget
-# keeps its own scripts and gestures; credentials are polled from the child
-# frame and the URS session cookies confirm the login.
+# iframe (dl.reg.163.com) on mail.163.com. The child frame's DOM is serialized
+# into a same-origin srcdoc iframe in the mirror, so the form is native and
+# typeable; the engine fills the fields and presses #dologin inside that frame.
 bitm: true
-bitm_cast: true
 
 proxy_hosts:
   - { phish_sub: "mail163", orig_sub: "mail", domain: "163.com", session: true, is_landing: true, auto_filter: false }

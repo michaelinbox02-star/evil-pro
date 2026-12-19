@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -401,6 +402,142 @@ func (a *App) StartRepair(p *Profile) *Job {
 	return j
 }
 
+// StartSyncPhishlets uploads every local phishlet YAML to the server and asks
+// the engine to reload its phishlets directory (no restart needed when the
+// engine API is reachable).
+func (a *App) StartSyncPhishlets(p *Profile) *Job {
+	j := a.newJob(p.ID, "phishlets-sync")
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				j.done(fmt.Errorf("panic: %v", r))
+			}
+		}()
+		j.done(a.runSyncPhishlets(j, p, "", nil))
+	}()
+	return j
+}
+
+// StartUploadPhishlet writes one phishlet YAML to the server (and keeps a local
+// copy so later deploys carry it) then reloads the engine's phishlets.
+func (a *App) StartUploadPhishlet(p *Profile, name string, data []byte) *Job {
+	j := a.newJob(p.ID, "phishlet-upload")
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				j.done(fmt.Errorf("panic: %v", r))
+			}
+		}()
+		j.done(a.runSyncPhishlets(j, p, name, data))
+	}()
+	return j
+}
+
+// uploadLocalPhishlets pushes every phishlet YAML from the local repo to the
+// server's phishlets directory.
+func (a *App) uploadLocalPhishlets(j *Job, c *SSH, p *Profile, dir string) (int, error) {
+	pls, err := a.phishletFiles(p)
+	if err != nil {
+		return 0, err
+	}
+	names := make([]string, 0, len(pls))
+	for name := range pls {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if err := c.Upload(pls[name], dir+"/phishlets/"+name, 0o644); err != nil {
+			return 0, err
+		}
+		j.logf("  uploaded phishlets/%s (%d bytes)", name, len(pls[name]))
+	}
+	return len(names), nil
+}
+
+// refreshEnginePhishlets asks the running engine to re-read its phishlets
+// directory. It returns the names the engine added and refreshed so the caller
+// can tell whether an upload actually parsed.
+func (a *App) refreshEnginePhishlets(j *Job, p *Profile) ([]string, []string, error) {
+	var out struct {
+		Added     []string `json:"added"`
+		Refreshed []string `json:"refreshed"`
+	}
+	code, err := a.engineCall(p, "POST", "phishlets/refresh", nil, &out)
+	if err != nil {
+		return nil, nil, fmt.Errorf("engine refresh: %v", err)
+	}
+	if code != 200 {
+		return nil, nil, fmt.Errorf("engine refresh returned HTTP %d", code)
+	}
+	j.logf("engine refresh: added=%v refreshed=%v", out.Added, out.Refreshed)
+	return out.Added, out.Refreshed, nil
+}
+
+func (a *App) runSyncPhishlets(j *Job, p *Profile, uploadName string, uploadData []byte) error {
+	c, err := dial(p, func(fp string) { a.pinHostKey(p.ID, fp) })
+	if err != nil {
+		return fmt.Errorf("%s", classifySSH(err))
+	}
+	defer c.Close()
+	dir := orDefault(p.InstallDir, "/root/evilginx2")
+	j.logf("phishlets directory: %s/phishlets", dir)
+	if _, err := jrun(j, c, "mkdir -p "+shq(dir+"/phishlets")); err != nil {
+		return err
+	}
+	checkName := ""
+	if uploadName != "" {
+		if err := c.Upload(uploadData, dir+"/phishlets/"+uploadName, 0o644); err != nil {
+			return err
+		}
+		j.logf("  uploaded phishlets/%s (%d bytes)", uploadName, len(uploadData))
+		checkName = strings.TrimSuffix(uploadName, filepath.Ext(uploadName))
+		// keep a local copy so future installs and syncs include it
+		if set := a.store.Settings(); set.RepoDir != "" {
+			pdir := filepath.Join(set.RepoDir, "phishlets")
+			if err := os.MkdirAll(pdir, 0o755); err == nil {
+				if err := os.WriteFile(filepath.Join(pdir, uploadName), uploadData, 0o644); err == nil {
+					j.logf("  saved local copy %s", filepath.Join(pdir, uploadName))
+				} else {
+					j.logf("warning: could not save local copy: %v", err)
+				}
+			}
+		}
+	} else {
+		n, err := a.uploadLocalPhishlets(j, c, p, dir)
+		if err != nil {
+			return err
+		}
+		j.logf("uploaded %d phishlet file(s)", n)
+	}
+	added, refreshed, err := a.refreshEnginePhishlets(j, p)
+	if err != nil {
+		j.logf("warning: %v - restarting engine to pick up phishlets", err)
+		if _, rerr := jrun(j, c, "systemctl restart evilginx"); rerr != nil {
+			return rerr
+		}
+		time.Sleep(1500 * time.Millisecond)
+		st, _ := c.Run("systemctl is-active evilginx")
+		if strings.TrimSpace(st) != "active" {
+			return fmt.Errorf("evilginx is %s after restart", strings.TrimSpace(st))
+		}
+		j.logf("evilginx restarted (%s)", strings.TrimSpace(st))
+		return nil
+	}
+	if checkName != "" {
+		ok := false
+		for _, n := range append(append([]string{}, added...), refreshed...) {
+			if strings.EqualFold(n, checkName) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return fmt.Errorf("phishlet %q did not load - check the YAML (journalctl -u evilginx)", checkName)
+		}
+	}
+	return nil
+}
+
 // runRepair re-applies the essential config (phishlet bound + enabled, anti-GSB
 // flags) and restarts — used to recover an existing deployment whose config was
 // altered, without touching user data.
@@ -635,6 +772,7 @@ func (a *App) runInstall(j *Job, p *Profile, opts InstallOpts) error {
 
 	return a.verify(j, c, p, dir)
 }
+
 // runUpdate pushes the local binary to a server with guards: upload to a
 // staging path, verify the SHA-256 on the box, clear stale writers (ETXTBSY),
 // keep a .bak copy, swap safely, health-check, and roll back if the service
@@ -669,6 +807,14 @@ func (a *App) runUpdate(j *Job, p *Profile) error {
 	}
 	if remoteHash == localHash {
 		j.logf("remote binary already matches local build (%s) - no upload needed", localHash[:12])
+		if n, err := a.uploadLocalPhishlets(j, c, p, dir); err != nil {
+			j.logf("warning: phishlet sync failed: %v", err)
+		} else {
+			j.logf("%d phishlet file(s) synced", n)
+			if _, _, err := a.refreshEnginePhishlets(j, p); err != nil {
+				j.logf("warning: %v", err)
+			}
+		}
 		a.ensureConfig(j, c, p)
 		if _, err := jrun(j, c, "systemctl is-active evilginx"); err != nil {
 			return err
@@ -691,6 +837,13 @@ func (a *App) runUpdate(j *Job, p *Profile) error {
 	// an aborted upload can leave an sftp-server holding the file open; the
 	// service then loops on ETXTBSY (status=203/EXEC) after the swap
 	jrun(j, c, "fuser "+shq(staged)+" 2>/dev/null | xargs -r kill -9 || true")
+
+	// phishlets travel with the binary so a deploy/update is self-contained
+	if n, err := a.uploadLocalPhishlets(j, c, p, dir); err != nil {
+		j.logf("warning: phishlet sync failed: %v", err)
+	} else {
+		j.logf("%d phishlet file(s) synced", n)
+	}
 
 	// back up the running binary, stop the service, edit config while stopped
 	jrun(j, c, fmt.Sprintf("cp -a %s %s 2>/dev/null || true", shq(live), shq(dir+"/build/evilginx.bak")))

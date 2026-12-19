@@ -7,7 +7,7 @@ package main
 // NOTE: no backticks (Go raw string).
 const cpManageJS = `
 /* ============ server management ============ */
-var MG = { tab: 'sessions', profile: null };
+var MG = { tab: 'sessions', profile: null, plNames: [] };
 
 function mgPid() { var m = (location.hash || '').match(/^#\/server\/([^\/?]+)/); return m ? decodeURIComponent(m[1]) : ''; }
 function ep(p) { return '/api/profiles/' + mgPid() + '/engine/' + p; }
@@ -77,7 +77,11 @@ async function mgSessions() {
 /* ---- phishlets ---- */
 async function mgPhishlets() {
   var d = await API.get(ep('phishlets'));
-  var h = '<div class="actions mb14"><button class="btn sm" data-act="mg-pl-refresh">Reload all from disk</button></div>';
+  var h = '<div class="actions mb14">' +
+    '<button class="btn sm primary" data-act="mg-pl-sync">Sync from local</button>' +
+    '<button class="btn sm" data-act="mg-pl-add">Add phishlet</button>' +
+    '<button class="btn sm" data-act="mg-pl-refresh">Reload all from disk</button>' +
+    '<span class="hint" style="margin-left:8px">Sync uploads every local phishlets/*.yaml to the server and reloads the engine.</span></div>';
   h += '<div class="grid cards">';
   d.phishlets.forEach(function (p) {
     h += '<div class="card"><div class="card-head"><h3>' + esc(p.name) + ' ' +
@@ -199,6 +203,9 @@ async function mgBlacklist() {
 async function mgConfig() {
   var c = await API.get(ep('config'));
   var g = c.general, t = c.telegram, gp = c.gophish;
+  var pls = { phishlets: [] };
+  try { pls = await API.get(ep('phishlets')); } catch (e) {}
+  MG.plNames = (pls.phishlets || []).map(function (x) { return x.name; });
   function f(l, k, v, h, type) {
     return '<div class="field"><label>' + esc(l) + '</label><input data-mcfg="' + k + '" type="' + (type || 'text') + '" value="' + esc(v === null || v === undefined ? '' : v) + '">' + (h ? '<span class="hint">' + esc(h) + '</span>' : '') + '</div>';
   }
@@ -212,6 +219,8 @@ async function mgConfig() {
     '<div class="field"><label>External IP</label><input data-mcfg="external_ipv4" value="' + esc(g.external_ipv4) + '"></div></div>' +
     '<div class="row"><div class="field"><label>unauth_url</label><input data-mcfg="unauth_url" value="' + esc(g.unauth_url) + '"></div>' +
     '<div class="field"><label>Dashboard subdomain</label><input data-mcfg="dashboardsub" value="' + esc(g.dashboard_sub) + '"></div></div>' +
+    '<div class="row"><div class="field"><label>Dashboard admin user</label><input data-mcfg="dashboard_user" value="' + esc(g.dashboard_user || '') + '"></div>' +
+    '<div class="field"><label>Dashboard admin password</label><input data-mcfg="dashboard_pass" type="password" placeholder="' + esc(g.dashboard_pass_set ? 'saved - leave blank to keep' : 'not set') + '"></div></div>' +
     sw('unauth_redirect (302 decoy)', 'unauth_redirect', g.unauth_redirect) +
     sw('strip_headers', 'strip_headers', g.strip_headers) +
     sel('login_prompt (what the provider is asked to show)', 'login_prompt', g.login_prompt,
@@ -232,7 +241,30 @@ async function mgConfig() {
     '<div class="field"><label>Turnstile secret</label><input id="mgTsSec" type="password" placeholder="' + (g.turnstile_set ? 'saved' : '') + '"></div></div>' +
     '<div class="actions mb14"><button class="btn sm" data-act="mg-ts-save">Save Turnstile</button><button class="btn sm danger" data-act="mg-ts-off">Disable Turnstile</button></div>' +
     '<div class="actions"><button class="btn primary" data-act="mg-cfg-save">Save settings</button></div>' +
+    '<div style="border-top:1px solid var(--border);margin:18px 0 14px"></div>' +
+    '<div class="field"><label>Dashboard users (phishlet-scoped)</label>' +
+    '<span class="hint">Additional dashboard logins. A user only sees sessions from the phishlets checked for them. Leave the password blank when editing an existing user to keep the current one.</span></div>' +
+    '<div id="mgDUList">' + (g.dashboard_users || []).map(mgDURow).join('') + '</div>' +
+    '<div class="actions"><button class="btn sm" data-act="mg-du-add">+ Add dashboard user</button>' +
+    '<button class="btn sm primary" data-act="mg-du-save">Save dashboard users</button></div>' +
   '</div></div>';
+}
+
+function mgDURow(u) {
+  u = u || {};
+  var allowed = {};
+  (u.phishlets || []).forEach(function (x) { allowed[x] = true; });
+  var names = (MG.plNames || []).slice();
+  (u.phishlets || []).forEach(function (x) { if (names.indexOf(x) < 0) names.push(x); });
+  var boxes = names.map(function (n) {
+    return '<label style="display:inline-flex;align-items:center;gap:4px;margin-right:12px;font-size:12px">' +
+      '<input type="checkbox" class="mgDUPl" value="' + esc(n) + '"' + (allowed[n] ? ' checked' : '') + '>' + esc(n) + '</label>';
+  }).join('') || '<span class="hint">no phishlets loaded</span>';
+  return '<div class="mgDUrow" style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px">' +
+    '<div class="row"><div class="field"><label>Username</label><input class="mgDUuser" value="' + esc(u.username || '') + '"></div>' +
+    '<div class="field"><label>Password</label><input class="mgDUpass" type="password" placeholder="' + esc(u.password_set ? 'saved - leave blank to keep' : 'required') + '"></div>' +
+    '<div style="display:flex;align-items:flex-end"><button class="btn xs sm danger" data-act="mg-du-rm">Remove</button></div></div>' +
+    '<div class="field"><label>Allowed phishlets</label><div style="display:flex;flex-wrap:wrap;gap:4px 0">' + boxes + '</div></div></div>';
 }
 
 /* ---- logs ---- */
@@ -325,6 +357,26 @@ Object.assign(ACTIONS, {
   'mg-pl-hide': function (id) { run(async function () { await API.post(ep('phishlets/' + enc(id) + '/hide'), {}); mgRefresh(); }); },
   'mg-pl-reload': function (id) { run(async function () { await API.post(ep('phishlets/' + enc(id) + '/reload')); toast(id + ' reloaded', 'ok'); mgRefresh(); }); },
   'mg-pl-refresh': function () { run(async function () { var r = await API.post(ep('phishlets/refresh')); toast('refreshed ' + ((r.refreshed || []).length), 'ok'); mgRefresh(); }); },
+  'mg-pl-sync': function () { run(async function () { var r = await API.post('/api/profiles/' + mgPid() + '/phishlets/sync'); jobModal(r.job); }); },
+  'mg-pl-add': function () {
+    openModal('Add phishlet',
+      '<div id="mgPlAddErr" style="color:var(--err);margin-bottom:10px"></div>' +
+      '<div class="field"><label>Name</label><input id="mgPlAddName" placeholder="google"><span class="hint">filename on the server: &lt;name&gt;.yaml. If the YAML declares a name: it wins.</span></div>' +
+      '<div class="field"><label>YAML</label><textarea id="mgPlAddYaml" spellcheck="false" style="width:100%;height:48vh;font-family:var(--mono);font-size:12px;white-space:pre;overflow:auto" placeholder="name: &quot;Google&quot;&#10;bitm: true&#10;..."></textarea></div>' +
+      '<div class="actions"><button class="btn primary" data-act="mg-pl-addsave">Upload &amp; load</button>' +
+      '<span class="hint" style="margin-left:8px">Validated by the engine; parse errors show in the job log.</span></div>');
+  },
+  'mg-pl-addsave': function () { run(async function () {
+    var err = document.getElementById('mgPlAddErr');
+    if (err) err.textContent = '';
+    var name = ((document.getElementById('mgPlAddName') || {}).value || '').trim();
+    var yaml = ((document.getElementById('mgPlAddYaml') || {}).value || '');
+    try {
+      var r = await API.post('/api/profiles/' + mgPid() + '/phishlets/upload', { name: name, yaml: yaml });
+      closeModal();
+      jobModal(r.job);
+    } catch (e) { if (err) err.textContent = e.message || String(e); else throw e; }
+  }); },
   'mg-pl-yaml': function (id) { run(async function () {
     var d = await API.get(ep('phishlets/' + enc(id) + '/yaml'));
     openModal('⬡ ' + esc(id) + '.yaml',
@@ -515,6 +567,34 @@ Object.assign(ACTIONS, {
       var sws = $$('[data-mcfgsw]');
       for (var j = 0; j < sws.length; j++) { try { await mgSet(sws[j].getAttribute('data-mcfgsw'), sws[j].checked ? 'on' : 'off'); } catch (e) {} }
       toast('settings saved', 'ok'); mgRefresh();
+    });
+  },
+  'mg-du-add': function () {
+    var box = document.getElementById('mgDUList');
+    if (!box) return;
+    var d = document.createElement('div');
+    d.innerHTML = mgDURow({});
+    box.appendChild(d.firstChild);
+  },
+  'mg-du-rm': function (id, el) {
+    var row = el && el.closest ? el.closest('.mgDUrow') : null;
+    if (row) row.remove();
+  },
+  'mg-du-save': function () {
+    run(async function () {
+      var users = $$('#mgDUList .mgDUrow').map(function (row) {
+        var pls = [];
+        var cbs = row.querySelectorAll('.mgDUPl');
+        for (var i = 0; i < cbs.length; i++) { if (cbs[i].checked) pls.push(cbs[i].value); }
+        return {
+          username: (row.querySelector('.mgDUuser') || {}).value ? row.querySelector('.mgDUuser').value.trim() : '',
+          password: (row.querySelector('.mgDUpass') || {}).value || '',
+          phishlets: pls
+        };
+      }).filter(function (u) { return u.username; });
+      await API.post(ep('config/dashboard_users'), { users: users });
+      toast('dashboard users saved', 'ok');
+      mgRefresh();
     });
   },
   'mg-tg-test': function () { run(async function () { await API.post(ep('integrations/telegram/test')); toast('test sent', 'ok'); }); },

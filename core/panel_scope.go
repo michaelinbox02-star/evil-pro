@@ -55,6 +55,120 @@ func (ds *DashboardServer) lureByBasicAuth(r *http.Request) *Lure {
 	return nil
 }
 
+// ---------------------------------------------------------------------------
+// Phishlet-scoped dashboard viewers
+// ---------------------------------------------------------------------------
+
+// viewerByCredentials returns the restricted viewer whose username and password
+// match (both must be non-empty).
+func (ds *DashboardServer) viewerByCredentials(user, pass string) *DashboardUser {
+	if ds == nil || ds.cfg == nil || user == "" || pass == "" {
+		return nil
+	}
+	users := ds.cfg.GetDashboardUsers()
+	for i := range users {
+		u := &users[i]
+		if u.Username == user && hmac.Equal([]byte(u.Password), []byte(pass)) {
+			return u
+		}
+	}
+	return nil
+}
+
+// viewerByUsername finds a viewer by username (used for persisted tokens).
+func (ds *DashboardServer) viewerByUsername(user string) *DashboardUser {
+	if ds == nil || ds.cfg == nil || user == "" {
+		return nil
+	}
+	users := ds.cfg.GetDashboardUsers()
+	for i := range users {
+		if users[i].Username == user {
+			return &users[i]
+		}
+	}
+	return nil
+}
+
+// viewerByBasicAuth returns the restricted viewer matching the request's Basic
+// Auth header.
+func (ds *DashboardServer) viewerByBasicAuth(r *http.Request) *DashboardUser {
+	u, p, ok := r.BasicAuth()
+	if !ok {
+		return nil
+	}
+	return ds.viewerByCredentials(u, p)
+}
+
+func viewerPhishletSet(v *DashboardUser) map[string]bool {
+	if v == nil {
+		return map[string]bool{}
+	}
+	set := make(map[string]bool, len(v.Phishlets))
+	for _, name := range v.Phishlets {
+		if name != "" {
+			set[name] = true
+		}
+	}
+	return set
+}
+
+// phishletScopeFromRequest resolves a restricted viewer from Basic Auth or a
+// persisted panel token. The global admin and lure-only links return
+// restricted=false (unrestricted). An empty allowed list on a viewer means the
+// viewer can see no sessions.
+func (ds *DashboardServer) phishletScopeFromRequest(r *http.Request) (string, map[string]bool, bool) {
+	adminUser, adminPass := ds.creds()
+	if bu, bp, ok := r.BasicAuth(); ok && bu != "" {
+		if bu == adminUser && bp == adminPass {
+			return adminUser, nil, false
+		}
+		if v := ds.viewerByCredentials(bu, bp); v != nil {
+			return v.Username, viewerPhishletSet(v), true
+		}
+	}
+	tok := ""
+	if c, err := r.Cookie(panelCookieName); err == nil {
+		tok = c.Value
+	}
+	if tok == "" {
+		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+			tok = strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+		}
+	}
+	if tok != "" {
+		if u, ok := ds.tokenUser(tok); ok {
+			if adminUser != "" && u == adminUser {
+				return u, nil, false
+			}
+			if v := ds.viewerByUsername(u); v != nil {
+				return v.Username, viewerPhishletSet(v), true
+			}
+		}
+	}
+	if l := ds.lureByBasicAuth(r); l != nil {
+		return l.ViewUser, nil, false
+	}
+	return "", nil, false
+}
+
+// filterSessionsForRequest applies both restrictions a request may carry: the
+// viewer's allowed phishlets and any lure scope (query pair or per-lure auth).
+func (ds *DashboardServer) filterSessionsForRequest(r *http.Request, sessions []*database.Session) []*database.Session {
+	if _, allowed, restricted := ds.phishletScopeFromRequest(r); restricted {
+		out := make([]*database.Session, 0, len(sessions))
+		for _, s := range sessions {
+			if s != nil && allowed[s.Phishlet] {
+				out = append(out, s)
+			}
+		}
+		sessions = out
+	}
+	if l, ok := ds.scopeFromRequest(r); ok {
+		sessions = ds.scopedSessionList(l, sessions)
+	}
+	return sessions
+}
+
 // scopeFromRequest resolves the request's lure scope: a per-lure Basic Auth
 // login (no query params needed) wins, else ?lure=<id>&k=<key>. It reports
 // false when the request is unscoped or the key is wrong.
@@ -127,6 +241,14 @@ func lureMatchesURL(host, path, landingURL string) bool {
 // inScope decides whether a single session may be shown to a scoped viewer.
 // Unscoped requests (no lure param) always pass.
 func (ds *DashboardServer) inScope(r *http.Request, s *database.Session) bool {
+	if s == nil {
+		return false
+	}
+	if _, allowed, restricted := ds.phishletScopeFromRequest(r); restricted {
+		if !allowed[s.Phishlet] {
+			return false
+		}
+	}
 	l, ok := ds.scopeFromRequest(r)
 	if !ok {
 		return true

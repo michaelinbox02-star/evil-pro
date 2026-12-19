@@ -1,9 +1,13 @@
 package core
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -216,6 +220,8 @@ func (ds *DashboardServer) buildMux() http.Handler {
 
 	api("GET", "/api/v1/config", ds.handleConfigGet)
 	api("POST", "/api/v1/config", ds.handleConfigSet)
+	api("GET", "/api/v1/config/dashboard_users", ds.handleDashboardUsersGet)
+	api("POST", "/api/v1/config/dashboard_users", ds.handleDashboardUsersSet)
 	api("POST", "/api/v1/config/turnstile", ds.handleConfigTurnstile)
 	api("POST", "/api/v1/integrations/telegram/test", ds.handleTelegramTest)
 	api("POST", "/api/v1/integrations/gophish/test", ds.handleGoPhishTest)
@@ -257,6 +263,11 @@ func (ds *DashboardServer) auth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// a phishlet-scoped viewer login
+		if ds.viewerByBasicAuth(r) != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
 		// a lure-scoped view: either a per-lure Basic Auth login or the
 		// buyer link's own lure+key pair
 		if ds.lureByBasicAuth(r) != nil {
@@ -276,34 +287,66 @@ func (ds *DashboardServer) auth(next http.Handler) http.Handler {
 	})
 }
 
-func (ds *DashboardServer) tokenValid(tok string) bool {
-	if tok == "" {
-		return false
+// dashPassFingerprint binds a persisted token to the credential that issued it,
+// so changing a viewer's password (or removing the viewer) revokes old cookies.
+func dashPassFingerprint(user, pass string) string {
+	sum := sha256.Sum256([]byte("evilpro-dashboard:" + user + "\x00" + pass))
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// tokenUser validates a persisted token and returns the username it belongs to.
+// Tokens carry a credential fingerprint; tokens issued by older builds have
+// only "user|expiry" and are accepted while the user still exists.
+func (ds *DashboardServer) tokenUser(tok string) (string, bool) {
+	if tok == "" || ds.db == nil {
+		return "", false
 	}
 	val, err := ds.db.GetAuthToken(tok)
 	if err != nil || val == "" {
-		return false
+		return "", false
 	}
-	parts := strings.SplitN(val, "|", 2)
-	if len(parts) != 2 {
-		return false
+	parts := strings.Split(val, "|")
+	if len(parts) < 2 {
+		return "", false
 	}
 	exp, err := strconv.ParseInt(parts[1], 10, 64)
 	if err != nil {
-		return false
+		return "", false
 	}
 	if time.Now().Unix() > exp {
 		ds.db.DeleteAuthToken(tok)
-		return false
+		return "", false
 	}
-	return true
+	user := parts[0]
+	adminUser, adminPass := ds.creds()
+	if len(parts) >= 3 && parts[2] != "" {
+		if user == adminUser {
+			if !hmac.Equal([]byte(parts[2]), []byte(dashPassFingerprint(user, adminPass))) {
+				return "", false
+			}
+		} else if v := ds.viewerByUsername(user); v != nil {
+			if !hmac.Equal([]byte(parts[2]), []byte(dashPassFingerprint(user, v.Password))) {
+				return "", false
+			}
+		} else {
+			return "", false
+		}
+	} else if user != adminUser && ds.viewerByUsername(user) == nil {
+		return "", false
+	}
+	return user, true
+}
+
+func (ds *DashboardServer) tokenValid(tok string) bool {
+	_, ok := ds.tokenUser(tok)
+	return ok
 }
 
 // newToken issues a token persisted in the database so logins survive a restart.
-func (ds *DashboardServer) newToken(user string) string {
+func (ds *DashboardServer) newToken(user, pass string) string {
 	tok := GenRandomToken()
 	exp := time.Now().Add(panelTokenTTL).Unix()
-	_ = ds.db.StoreAuthToken(tok, user+"|"+strconv.FormatInt(exp, 10))
+	_ = ds.db.StoreAuthToken(tok, user+"|"+strconv.FormatInt(exp, 10)+"|"+dashPassFingerprint(user, pass))
 	return tok
 }
 
@@ -365,15 +408,19 @@ func (ds *DashboardServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	user, pass := ds.creds()
 	if user == "" && pass == "" {
-		http.SetCookie(w, &http.Cookie{Name: panelCookieName, Value: ds.newToken("admin"), Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil, MaxAge: int(panelTokenTTL.Seconds())})
+		http.SetCookie(w, &http.Cookie{Name: panelCookieName, Value: ds.newToken("admin", ""), Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil, MaxAge: int(panelTokenTTL.Seconds())})
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		return
 	}
-	if payload.Username != user || payload.Password != pass {
+	var tok string
+	if payload.Username == user && payload.Password == pass {
+		tok = ds.newToken(user, pass)
+	} else if v := ds.viewerByCredentials(payload.Username, payload.Password); v != nil {
+		tok = ds.newToken(v.Username, v.Password)
+	} else {
 		writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"error": "invalid credentials"})
 		return
 	}
-	tok := ds.newToken(user)
 	http.SetCookie(w, &http.Cookie{
 		Name:     panelCookieName,
 		Value:    tok,
@@ -395,16 +442,29 @@ func (ds *DashboardServer) handleLogout(w http.ResponseWriter, r *http.Request) 
 }
 
 func (ds *DashboardServer) handleMe(w http.ResponseWriter, r *http.Request) {
-	user, _ := ds.creds()
+	user, allowed, restricted := ds.phishletScopeFromRequest(r)
+	if user == "" {
+		user, _ = ds.creds()
+	}
 	if user == "" {
 		user = "admin"
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	out := map[string]interface{}{
 		"username":   user,
 		"version":    fmt.Sprintf("%s (%s)", VERSION, COMMIT),
 		"auth":       ds.credsEnabled(),
 		"server_now": time.Now().Unix(),
-	})
+	}
+	if restricted {
+		names := make([]string, 0, len(allowed))
+		for name := range allowed {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		out["restricted"] = true
+		out["phishlets"] = names
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (ds *DashboardServer) credsEnabled() bool {

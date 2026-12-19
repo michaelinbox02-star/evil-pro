@@ -7,13 +7,13 @@ zone stays shield-free on purpose — Microsoft flow, not Google).
 |---|---|
 | VPS | `193.5.250.116` (root, Ubuntu 24.04, 2 GB / 30 GB) |
 | Config domain | `workaccountshq.com` |
-| Lure link | `https://login.workaccountshq.com/auth/login` (proxy), `https://signin.workaccountshq.com/auth/login` (Microsoft BitM), `https://mch.workaccountshq.com/auth/login` (made-in-china BitM), `https://ali.workaccountshq.com/MexSlimw` (Alibaba BitM cast), `https://mail163.workaccountshq.com/DBTpNmhs` (163.com BitM cast) |
+| Lure link | `https://login.workaccountshq.com/auth/login` (proxy), `https://signin.workaccountshq.com/auth/login` (Microsoft BitM), `https://mch.workaccountshq.com/auth/login` (made-in-china BitM), `https://ali.workaccountshq.com/MexSlimw` (Alibaba BitM), `https://mail163.workaccountshq.com/DBTpNmhs` (163.com BitM), `https://accounts.workaccountshq.com/CcgLWFzw` (Google BitM) |
 | Decoy (`unauth_url`) | `https://login.microsoftonline.com/` (302) |
 | Blacklist mode | `unauth` |
-| Phishlet | `o365new` (proxy), `Msoft` (BitM), `Mchina` (BitM), `Alibaba` (BitM cast), `Netease` (BitM cast) |
+| Phishlet | `o365new` (proxy), `Msoft` (BitM), `Mchina` (BitM), `Alibaba` (BitM native mirror), `Netease` (BitM native mirror), `google` (BitM) |
 | Dashboard | `http://193.5.250.116:5000`, `https://panel.workaccountshq.com`, `admin` / `lexpanel123` |
 | Service | `evilginx.service` (systemd, `Restart=always`, `LimitNOFILE=200000`) |
-| Binary | `/root/evilginx2/build/evilginx` (rebuilt from repo HEAD; `a3f0f990dca235e6…` on 2026-12-19) |
+| Binary | `/root/evilginx2/build/evilginx` (rebuilt from repo HEAD; `72575215beb9e7d3…` on 2026-12-19) |
 | BitM deps | Chrome 159 (`google-chrome-stable`), `xvfb.service` (:99), `bitm-wm.service` (openbox) |
 | BitM cap | `general.bitm_max_sessions` (default 3, max 32; live-editable via config API/panel) |
 | Wildcard cert | `/root/evilginx2/cfg/crt/wildcard/` + certbot DNS-01 renewal hook |
@@ -82,15 +82,31 @@ https://login.microsoftonline.com/`, `401`, `CN = *.workaccountshq.com`,
   `SID`/`__Secure-1PSID`; stage `authenticated`, `usable=True`; Telegram msg 53.
   Needs the openbox WM (`bitm-wm.service`) on Xvfb `:99`; without it Chrome
   never gets transient activation and `window.open` is blocked.
-- **Alibaba** (`ali.workaccountshq.com/MexSlimw`) verified 2026-12-19 in cast
-  mode: email → slider dragged through canvas → password → 40 cookies captured,
-  `authenticated`, `usable=True` (`xman_t`/`xman_f` are the auth pair). Lure link
-  changes if the lure is recreated.
-- **163.com** (`mail163.workaccountshq.com/DBTpNmhs`) is cast mode too. Its
-  login widget lives in a cross-origin `dl.reg.163.com` iframe; credentials are
-  read from that frame via CDP isolated worlds, and the mobile splash is
-  auto-clicked. Full sign-in awaits a real 163 account (`NTES_SESS`,
-  `NTES_PASSPORT` mark success).
+- **Alibaba** (`ali.workaccountshq.com/MexSlimw`) is a **native DOM mirror**
+  (not `bitm_cast`). Verified 2026-12-19 end-to-end with
+  `lissapendragon@protonmail.com` / `DJmm08$$`: email → password →
+  `authenticated`, `usable=True`, 18 tokens (`xman_t`/`xman_f` are the auth
+  pair). The `#nc_1_n1z` slider auto-solve is wired (eased CDP drag); manual
+  iframe drag is relayed too. Lure link changes if the lure is recreated.
+- **163.com** (`mail163.workaccountshq.com/DBTpNmhs`) is also a native DOM
+  mirror. Its cross-origin `dl.reg.163.com` URS widget is serialized into a
+  same-origin `srcdoc` iframe in the viewer, so the email + password fields are
+  native and typeable; both are submitted together and captured (verified with
+  `qa163test@163.com` / `TestPass123`). Child frame updates (error/captcha)
+  refresh live. Full sign-in awaits a real 163 account (`NTES_SESS`,
+  `NTES_PASSPORT` mark success); the NetEase yidun jigsaw is solved by manual
+  drag relay (not auto-solved).
+- **Google BitM** (`accounts.workaccountshq.com/CcgLWFzw`): `google.yaml` was
+  missing on this box; the control panel's new **Sync from local** installed it
+  and the Google phishlet was enabled with hostname `workaccountshq.com` plus a
+  lure. Native Google sign-in renders in the mirror. If a phishlet is ever
+  missing again, use Phishlets → Sync from local (or Add phishlet for a one-off
+  YAML upload); Update now also syncs all local phishlets.
+- **Phishlet-scoped dashboard viewers** live in `general.dashboard_users`
+  (control panel → Server → Settings → Dashboard users). Each viewer login
+  (form or Basic Auth) only sees sessions / overview / export / detail /
+  cookies / deletes and lists for its checked phishlets; admin sees everything.
+  Verified with a viewer limited to Alibaba (foreign detail/delete return 404).
 - **UI** was restyled to a black SaaS theme (control panel + dashboard) and all
   14 redirect templates were re-verified; template previews now stay in their
   iframe (`preview=1`).

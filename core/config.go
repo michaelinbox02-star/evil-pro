@@ -141,6 +141,16 @@ type GoPhishConfig struct {
 	InsecureTLS bool   `mapstructure:"insecure" json:"insecure" yaml:"insecure"`
 }
 
+// DashboardUser is an additional dashboard login restricted to a set of
+// phishlets. The primary dashboard_user/dashboard_pass pair remains the global
+// admin (sees every phishlet); these users only see the sessions belonging to
+// the phishlets listed here.
+type DashboardUser struct {
+	Username  string   `mapstructure:"username" json:"username" yaml:"username"`
+	Password  string   `mapstructure:"password" json:"password" yaml:"password"`
+	Phishlets []string `mapstructure:"phishlets" json:"phishlets" yaml:"phishlets"`
+}
+
 type GeneralConfig struct {
 	Domain          string `mapstructure:"domain" json:"domain" yaml:"domain"`
 	OldIpv4         string `mapstructure:"ipv4" json:"ipv4" yaml:"ipv4"`
@@ -164,8 +174,10 @@ type GeneralConfig struct {
 	DashboardSubdomain string `mapstructure:"dashboard_sub" json:"dashboard_sub" yaml:"dashboard_sub"`
 	DashboardUser      string `mapstructure:"dashboard_user" json:"dashboard_user" yaml:"dashboard_user"`
 	DashboardPass      string `mapstructure:"dashboard_pass" json:"dashboard_pass" yaml:"dashboard_pass"`
-	TurnstileSiteKey   string `mapstructure:"turnstile_site_key" json:"turnstile_site_key" yaml:"turnstile_site_key"`
-	TurnstileSecretKey string `mapstructure:"turnstile_secret_key" json:"turnstile_secret_key" yaml:"turnstile_secret_key"`
+	// DashboardUsers are extra viewers restricted to specific phishlets.
+	DashboardUsers     []DashboardUser `mapstructure:"dashboard_users" json:"dashboard_users" yaml:"dashboard_users"`
+	TurnstileSiteKey   string          `mapstructure:"turnstile_site_key" json:"turnstile_site_key" yaml:"turnstile_site_key"`
+	TurnstileSecretKey string          `mapstructure:"turnstile_secret_key" json:"turnstile_secret_key" yaml:"turnstile_secret_key"`
 	// Front is the global default for redirect pages: route their public link
 	// through a Cloudflare Worker on the account's workers.dev domain. off
 	// (default) leaves today's subdomain links exactly as they are.
@@ -1566,6 +1578,38 @@ func (c *Config) SetDashboardPass(pass string) {
 
 func (c *Config) GetDashboardPass() string {
 	return c.general.DashboardPass
+}
+
+// GetDashboardUsers returns a copy of the phishlet-scoped dashboard viewers.
+func (c *Config) GetDashboardUsers() []DashboardUser {
+	if c == nil || c.general == nil {
+		return nil
+	}
+	out := make([]DashboardUser, 0, len(c.general.DashboardUsers))
+	for _, u := range c.general.DashboardUsers {
+		cp := u
+		cp.Phishlets = append([]string(nil), u.Phishlets...)
+		out = append(out, cp)
+	}
+	return out
+}
+
+// SetDashboardUsers stores the phishlet-scoped dashboard viewers in config.json.
+func (c *Config) SetDashboardUsers(users []DashboardUser) {
+	if c == nil || c.general == nil {
+		return
+	}
+	clean := make([]DashboardUser, 0, len(users))
+	for _, u := range users {
+		cp := u
+		cp.Phishlets = append([]string(nil), u.Phishlets...)
+		clean = append(clean, cp)
+	}
+	c.general.DashboardUsers = clean
+	if c.cfg != nil {
+		c.cfg.Set("general.dashboard_users", clean)
+		_ = c.cfg.WriteConfig()
+	}
 }
 
 // --- Cloudflare Turnstile ---

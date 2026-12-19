@@ -224,6 +224,8 @@ func (a *App) buildMux() http.Handler {
 	h("GET", "/api/profiles", a.handleProfiles)
 	h("POST", "/api/profiles", a.handleProfileSave)
 	h("GET", "/api/phishlets/local", a.handleLocalPhishlets)
+	h("POST", "/api/profiles/{id}/phishlets/sync", a.handlePhishletsSync)
+	h("POST", "/api/profiles/{id}/phishlets/upload", a.handlePhishletUpload)
 	h("POST", "/api/quick-deploy", a.handleQuickDeploy)
 	h("GET", "/api/profiles/{id}", a.handleProfileGet)
 	h("DELETE", "/api/profiles/{id}", a.handleProfileDelete)
