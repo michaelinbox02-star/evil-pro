@@ -195,6 +195,28 @@ intact (scanner 302, decoy served).
   `GET/POST /api/v1/config/dashboard_users`. Verified with a viewer limited to
   Alibaba: foreign detail/delete return 404 and foreign sessions are hidden.
 
+## 9. o365new/Msoft host isolation, Msoft mobile, strict BitM sessions — **done** (2026-12-20)
+
+- **o365new vs Msoft lure mix**: host rewriting was map-order dependent because
+  both phishlets declare `login.microsoftonline.com`. Every request/response,
+  redirect Location/query, cookie domain, subfilter, URL rewrite and TLS/CONNECT
+  mapping now runs against the resolved phishlet (and deterministic sorted
+  fallback); subfilters only apply to the active phishlet. `login.workaccountshq.com/auth/login`
+  now stays on the MITM (`/?prompt=login`), `signin.workaccountshq.com/auth/login`
+  stays Msoft BitM.
+- **Msoft BitM mobile**: shell viewport/UA already gets phone layout; added
+  mobile CSS hygiene (16px form controls to stop iOS focus zoom, `text-size-adjust`
+  100%, no horizontal overflow, touch-action manipulation). Emulated iPhone
+  390×844 and 375×667 verified responsive mobile Microsoft markup, 16px fields,
+  no horizontal overflow, shell overlay hidden.
+- **Strict BitM victim sessions**: removed the global per-phishlet preview cache
+  (new visitors were shown the last snapshot from any victim). The shell no
+  longer puts the session token in the address bar; tokens live only in that
+  tab's `sessionStorage`. Fresh lure navigation/new tabs always create a fresh
+  session (ignoring inherited storage), while reload/back-forward resumes the
+  same tab's token. Server attaches drop any previous viewer socket so a session
+  has one viewer. Verified first load token A, reload same A, fresh navigate B.
+
 ## Mobile lures render as the desktop page
 
 **Implemented** (`8cb18fa` + 2026-12-19 fixes above): `applyEnvNow` runs

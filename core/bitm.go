@@ -96,15 +96,6 @@ type BitmManager struct {
 	mu       sync.Mutex
 	sessions map[string]*BitmSession
 	max      int
-
-	pvMu    sync.Mutex
-	preview map[string]bitmPreview
-}
-
-type bitmPreview struct {
-	HTML   string
-	URL    string
-	Frames []bitmMirrorFrame
 }
 
 const bitmPreviewPath = "/__bitm/preview"
@@ -113,7 +104,6 @@ func NewBitmManager(p *HttpProxy) *BitmManager {
 	m := &BitmManager{
 		p:        p,
 		sessions: make(map[string]*BitmSession),
-		preview:  make(map[string]bitmPreview),
 		max:      bitmMaxSessions,
 	}
 	if p.cfg != nil {
@@ -292,7 +282,7 @@ func (m *BitmManager) servePoll(w http.ResponseWriter, r *http.Request, pl *Phis
 		return
 	}
 	bs := m.get(tok)
-	if bs != nil && (bs.pl == nil || bs.pl.Name != pl.Name) {
+	if bs != nil && (bs.pl == nil || pl == nil || bs.pl.Name != pl.Name) {
 		bs = nil
 	}
 	if bs == nil || (bs.page == nil && time.Since(bs.created) > 10*time.Second) {
@@ -396,17 +386,13 @@ func (m *BitmManager) serveEvent(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// servePreview used to expose the last mirrored snapshot of the phishlet as a
+// global first-paint cache. That cache was shared by every visitor, so a new
+// victim could see the previous victim's page (and any values on it) before
+// their own browser produced a snapshot. It is deliberately disabled now: the
+// viewer only ever shows its own session's snapshot.
 func (m *BitmManager) servePreview(w http.ResponseWriter, pl *Phishlet) {
-	m.pvMu.Lock()
-	pv, ok := m.preview[pl.Name]
-	m.pvMu.Unlock()
-	if !ok || pv.HTML == "" {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(map[string]any{"u": pv.URL, "h": pv.HTML, "frames": pv.Frames})
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (m *BitmManager) serveWS(w http.ResponseWriter, r *http.Request, pl *Phishlet) {
@@ -416,7 +402,7 @@ func (m *BitmManager) serveWS(w http.ResponseWriter, r *http.Request, pl *Phishl
 		// The browser manager is shared by every phishlet, so a token from
 		// another phishlet's host would resume that session and show the wrong
 		// provider (a copied URL, an inherited token).
-		if bs != nil && (bs.pl == nil || bs.pl.Name != pl.Name) {
+		if bs != nil && (bs.pl == nil || pl == nil || bs.pl.Name != pl.Name) {
 			bs = nil
 		}
 		// A resumed session whose browser never came up (killed slot, server
@@ -743,9 +729,22 @@ func (b *BitmSession) stats() (int, time.Time, time.Time) {
 func (b *BitmSession) attach(c *websocket.Conn) {
 	ch := make(chan []byte, 8)
 	b.mu.Lock()
+	// A BitM session has exactly one viewer. On a reconnect the previous socket
+	// can still be open briefly; drop it instead of broadcasting the page to both.
+	var old []*websocket.Conn
+	for oc, och := range b.clients {
+		if oc != c {
+			old = append(old, oc)
+			close(och)
+			delete(b.clients, oc)
+		}
+	}
 	b.clients[c] = ch
 	b.lastSeen = time.Now()
 	b.mu.Unlock()
+	for _, oc := range old {
+		_ = oc.Close()
+	}
 
 	hello, _ := json.Marshal(map[string]any{"t": "hello", "token": b.token})
 	ch <- hello
@@ -2544,9 +2543,6 @@ func (b *BitmSession) pushSnapshot() {
 	b.snap, b.frames, b.lastURL, b.lastText, b.lastSig = html, frames, metaOut.U, metaOut.X, sig
 	b.seq++
 	b.snapMu.Unlock()
-	b.mgr.pvMu.Lock()
-	b.mgr.preview[b.pl.Name] = bitmPreview{HTML: html, URL: metaOut.U, Frames: frames}
-	b.mgr.pvMu.Unlock()
 	b.broadcast(map[string]any{"t": "page", "u": metaOut.U, "h": html, "frames": frames})
 }
 

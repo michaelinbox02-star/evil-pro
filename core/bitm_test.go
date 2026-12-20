@@ -58,10 +58,22 @@ func TestBitmShellServed(t *testing.T) {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"/__bitm/ws", "<canvas", "sessionStorage"} {
+	for _, want := range []string{"/__bitm/ws", "<canvas", "sessionStorage", "navigationKind()", "tokenKey"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("shell is missing %q", want)
 		}
+	}
+	if strings.Contains(body, "/__bitm/preview") {
+		t.Error("shell must not paint the shared global preview (previous victim's page)")
+	}
+	if strings.Contains(body, `searchParams.set("t"`) {
+		t.Error("shell must not put the session token in the address bar")
+	}
+
+	preview := httptest.NewRecorder()
+	m.servePreview(preview, &Phishlet{Name: "Msoft"})
+	if preview.Code != http.StatusNoContent {
+		t.Errorf("preview status = %d, want 204 (no cross-victim snapshot)", preview.Code)
 	}
 
 	rec = httptest.NewRecorder()
