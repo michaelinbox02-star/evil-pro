@@ -58,7 +58,7 @@ func TestBitmShellServed(t *testing.T) {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"/__bitm/ws", "<canvas", "sessionStorage", "navigationKind()", "tokenKey"} {
+	for _, want := range []string{"/__bitm/ws", "<canvas", "sessionStorage", "navigationKind()", "tokenKey", "otpField()", `kind: "code"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("shell is missing %q", want)
 		}

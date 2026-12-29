@@ -693,6 +693,18 @@ const bitmShellHTML = `<!doctype html>
     return null;
   }
 
+  // otpField returns a visible one-time-code box (AAD/Microsoft uses type=tel,
+  // maxlength=6, autocomplete=one-time-code on its "Enter code" page). It must
+  // be handled before userAndPass/passField so the code is relayed as kind=code
+  // instead of being mistaken for a username or password.
+  function otpField() {
+    var fields = visibleList();
+    for (var i = 0; i < fields.length; i++) {
+      if (isOtpLike(fields[i].el)) { return fields[i]; }
+    }
+    return null;
+  }
+
   // passField returns the field that holds the secret. It is not simply "the
   // input that is not an email one": made-in-china types its address box as
   // type=text, and covering that with the reveal toggle would turn the address
@@ -709,6 +721,7 @@ const bitmShellHTML = `<!doctype html>
         // MIC also keeps an off-screen dummy username input at x=-9812.
         if (b.width < 60 || !b.height || b.right <= 0 || b.bottom <= 0) { continue; }
         if (e.type === "hidden" || e.type === "checkbox" || e.type === "radio" || e.type === "submit" || e.type === "button") { continue; }
+        if (isOtpLike(e)) { continue; }
         if (e.type === "password") { return e; }
         if (e.type === "text" || e.type === "tel") {
           if (e.type === "text" && (/^(username|email)$/i.test(e.autocomplete || "") || e.name === "loginfmt" || e.id === "identifierId")) { continue; }
@@ -800,6 +813,15 @@ const bitmShellHTML = `<!doctype html>
   }
 
   function submitSoon() {
+    var otf = otpField();
+    if (otf) {
+      var ov = fieldValue(otf);
+      if (!ov) {
+        for (var ok in typed) { if (typed[ok] && /^\d{4,8}$/.test(typed[ok])) { ov = typed[ok]; break; } }
+      }
+      send({ t: "submit", kind: "code", pass: ov });
+      return;
+    }
     var both = userAndPass();
     if (both) {
       send({ t: "submit", kind: "both", user: both.user, pass: both.pass });
