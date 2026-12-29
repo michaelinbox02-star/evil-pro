@@ -294,6 +294,9 @@ func formatSessionMessage(session TSession, updated bool) string {
 		"🌐 `"+e(session.RemoteAddr)+"`",
 		cookieBit+" · 🕒 "+e(ts),
 	)
+	if u, _ := session.Custom["bitm_takeover_url"].(string); u != "" {
+		lines = append(lines, "🔗 [Open live session]("+u+")")
+	}
 
 	return strings.Join(lines, "\n")
 }

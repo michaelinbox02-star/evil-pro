@@ -80,8 +80,8 @@ func TestMicrosoftBitmProfile(t *testing.T) {
 			t.Fatalf("cookie url is not absolute https: %q", u)
 		}
 	}
-	if len(p.bitmAuto) != 3 {
-		t.Fatalf("expected 3 friction rules, got %d", len(p.bitmAuto))
+	if len(p.bitmAuto) != 4 {
+		t.Fatalf("expected 4 friction rules, got %d", len(p.bitmAuto))
 	}
 }
 

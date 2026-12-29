@@ -753,6 +753,7 @@ func (ds *DashboardServer) handleSessionCookies(w http.ResponseWriter, r *http.R
 		"create_time":   s.CreateTime,
 		"cookies":       cookies,
 		"target_url":    targetURL,
+		"takeover_url":  s.Custom["bitm_takeover_url"],
 		"count":         len(cookies),
 		"cookie_header": strings.Join(headerParts, "; "),
 	})
