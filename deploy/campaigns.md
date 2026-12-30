@@ -62,7 +62,9 @@ letter initials; common-provider rows without an explicit icon are matched to
 their brand mark automatically. Each scene uses a white app top bar, crisp file
 preview, clean file metadata row, focused sign-in form and provider choices in
 the same modern style as the Adobe share and Google Drive redirect pages.
-Mobile layouts stack cleanly and respect reduced-motion settings.
+The background blur and dim controls still apply to the blurred theme scene
+behind the card and to uploaded custom backgrounds. Mobile layouts stack cleanly
+and respect reduced-motion settings.
 
 ## Fallback behaviour (unknown or unsupported providers)
 
@@ -121,6 +123,36 @@ counts (total, authenticated, partial, active in the last 5 minutes, per-domain
 and country statistics, top phishlets) and exports are recomputed from the
 database on each request, so they stay in sync immediately after a deletion or
 clear.
+
+## BitM capture links
+
+Every BitM browser session now records a durable link entry in the database
+separate from session/cookie rows. The Dashboard **BitM captures** tab lists
+these links with recipient, provider, live/verified/saved status, copy/open
+actions, a label editor and individual or bulk delete. Deleting a saved link
+closes its browser and removes its Chrome profile; deleting sessions or using
+**Clear all** in Sessions only removes session history and cookies and leaves
+BitM links and profiles intact. A BitM takeover link can therefore still restore
+a saved profile after session history is cleared or the engine restarts. Existing
+profiles under `cfg/bitm-profiles/` are recovered into the link registry, and
+opening a link whose saved profile was explicitly deleted returns a clear
+message instead of a bare 404.
+
+## Multiple campaign links and workers.dev fronts
+
+Each campaign keeps its primary `/c/<slug>` path and can now have additional
+links with their own slug, optional subdomain, enabled toggle and Cloudflare
+front settings. All links resolve to the same campaign providers, fallback page
+and dynamic capture configuration, and per-email links can be generated for any
+chosen link. Campaigns and links can also be published on the account's
+`workers.dev` subdomain using the same Cloudflare token/front flow as redirect
+pages: set the front to `on`, choose an optional workers.dev label, save, then
+use **Deploy workers.dev**. The generated Worker forwards methods, query strings,
+cookies and the client IP, maps `/c/...` and `/__bitm/...` back to the campaign
+origin, and never caches. Theme selection in the Control Panel updates the
+theme's preset copy (brand, file, colors, labels) so Adobe, Drive, Excel and
+enterprise branding stay consistent; the server applies the same preset
+migration when a theme changes without custom copy overrides.
 
 ## Logging and anti-GSB
 

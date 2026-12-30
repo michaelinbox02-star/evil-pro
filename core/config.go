@@ -173,6 +173,23 @@ type Campaign struct {
 	DynamicButton            string                      `mapstructure:"dynamic_button" json:"dynamic_button" yaml:"dynamic_button"`
 	DynamicCommon            []CampaignProvider          `mapstructure:"dynamic_common" json:"dynamic_common" yaml:"dynamic_common"`
 	ExpireDays               int                         `mapstructure:"expire_days" json:"expire_days" yaml:"expire_days"`
+	Front                    string                      `mapstructure:"front" json:"front" yaml:"front"`
+	FrontWorker              string                      `mapstructure:"front_worker" json:"front_worker" yaml:"front_worker"`
+	FrontURL                 string                      `mapstructure:"front_url" json:"front_url" yaml:"front_url"`
+	Links                    []CampaignLink              `mapstructure:"links" json:"links" yaml:"links"`
+}
+
+// CampaignLink is an additional public entry path for a campaign. All links
+// resolve to the same campaign configuration but have independent slugs, host
+// overrides and optional Cloudflare workers.dev front settings.
+type CampaignLink struct {
+	Slug        string `mapstructure:"slug" json:"slug" yaml:"slug"`
+	Label       string `mapstructure:"label" json:"label" yaml:"label"`
+	Host        string `mapstructure:"host" json:"host" yaml:"host"`
+	Enabled     bool   `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
+	Front       string `mapstructure:"front" json:"front" yaml:"front"`
+	FrontWorker string `mapstructure:"front_worker" json:"front_worker" yaml:"front_worker"`
+	FrontURL    string `mapstructure:"front_url" json:"front_url" yaml:"front_url"`
 }
 
 type ProxyConfig struct {
@@ -1782,6 +1799,40 @@ func (c *Config) GetCampaigns() []*Campaign {
 	return append([]*Campaign(nil), c.campaigns...)
 }
 
+// GetCampaignBySlug resolves the campaign's primary slug or any additional link
+// alias. It returns the owning campaign and the matched additional link (nil
+// for the primary link).
+func (c *Config) GetCampaignBySlug(slug string) (*Campaign, *CampaignLink) {
+	if c == nil {
+		return nil, nil
+	}
+	slug = strings.ToLower(strings.TrimSpace(slug))
+	if slug == "" {
+		return nil, nil
+	}
+	c.campaignMu.Lock()
+	defer c.campaignMu.Unlock()
+	for _, cp := range c.campaigns {
+		if cp == nil {
+			continue
+		}
+		if strings.ToLower(cp.Slug) == slug {
+			return cp, nil
+		}
+	}
+	for _, cp := range c.campaigns {
+		if cp == nil {
+			continue
+		}
+		for i := range cp.Links {
+			if strings.ToLower(strings.TrimSpace(cp.Links[i].Slug)) == slug {
+				return cp, &cp.Links[i]
+			}
+		}
+	}
+	return nil, nil
+}
+
 func (c *Config) GetCampaign(slug string) *Campaign {
 	if c == nil {
 		return nil
@@ -1798,7 +1849,7 @@ func (c *Config) GetCampaign(slug string) *Campaign {
 }
 
 // IsCampaignHost reports whether host is the default go.<base> entry host or
-// the configured fallback host of any enabled campaign.
+// the configured fallback host of any enabled campaign or link.
 func (c *Config) IsCampaignHost(host string) bool {
 	if c == nil {
 		return false
@@ -1821,8 +1872,67 @@ func (c *Config) IsCampaignHost(host string) bool {
 		if h != "" && h == host {
 			return true
 		}
+		for i := range cp.Links {
+			l := &cp.Links[i]
+			if !l.Enabled {
+				continue
+			}
+			lh := strings.ToLower(strings.TrimSpace(l.Host))
+			if lh != "" && lh == host {
+				return true
+			}
+		}
 	}
 	return false
+}
+
+// CampaignFrontEnabled reports whether a campaign link should publish a
+// workers.dev front. Link override wins over campaign override, which wins over
+// the global front default.
+func (c *Config) CampaignFrontEnabled(cp *Campaign, link *CampaignLink) bool {
+	if link != nil {
+		if v := NormalizeOnOff(link.Front); v != "" {
+			return v == "on"
+		}
+	}
+	if cp != nil {
+		if v := NormalizeOnOff(cp.Front); v != "" {
+			return v == "on"
+		}
+	}
+	return c.IsFrontEnabled()
+}
+
+func (c *Config) CampaignFrontWorkerLabel(label, fallback string) string {
+	label = SanitizeDNSLabel(label)
+	if label == "" {
+		label = SanitizeDNSLabel(fallback)
+	}
+	if label == "" {
+		return "campaign"
+	}
+	return label
+}
+
+// CampaignLinkHost returns the effective public host for a campaign link.
+func CampaignLinkHost(cp *Campaign, link *CampaignLink, base string) string {
+	if link != nil {
+		if h := strings.ToLower(strings.TrimSpace(link.Host)); h != "" {
+			return h
+		}
+	}
+	return campaignHost(cp, base)
+}
+
+// CampaignLinkSlug returns the path slug for a campaign link.
+func CampaignLinkSlug(cp *Campaign, link *CampaignLink) string {
+	if link != nil && strings.TrimSpace(link.Slug) != "" {
+		return strings.ToLower(strings.TrimSpace(link.Slug))
+	}
+	if cp != nil {
+		return strings.ToLower(strings.TrimSpace(cp.Slug))
+	}
+	return ""
 }
 
 func (c *Config) SetCampaign(cp *Campaign) error {

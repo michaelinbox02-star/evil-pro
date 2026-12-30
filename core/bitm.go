@@ -428,6 +428,14 @@ func (m *BitmManager) serveTakeover(w http.ResponseWriter, r *http.Request, pl *
 		bs = m.restoreTakeover(tok, pl)
 	}
 	if bs == nil {
+		// A known link whose browser profile was explicitly deleted gets a clear
+		// explanation instead of a misleading 404.
+		if m.p != nil && m.p.db != nil {
+			if link, err := m.p.db.GetBitmLink(tok); err == nil && link != nil {
+				http.Error(w, "This BitM capture link is saved, but its browser profile is no longer available on this server. Manage saved links from the dashboard.", http.StatusGone)
+				return
+			}
+		}
 		http.NotFound(w, r)
 		return
 	}
@@ -524,11 +532,23 @@ func (m *BitmManager) restoreTakeover(tok string, pl *Phishlet) *BitmSession {
 			bs.applyEnv(&bitmMsg{UA: ua, Plat: "Win32", Lang: "en-US", W: bitmWidth, H: bitmHeight, DPR: 1})
 		}
 		m.mu.Lock()
-		m.sessions[bs.token] = bs
+		m.sessions[tok] = bs
 		m.mu.Unlock()
 		log.Debug("bitm takeover: restored %s", bitmTokenTag(bs.token))
 		bs.start()
 		return bs
+	}
+	// Session history may have been cleared, but the durable link registry and
+	// saved Chrome profile still allow the same capture to be reopened.
+	if link, err := m.p.db.GetBitmLink(tok); err == nil && link != nil {
+		if bs := m.restoreBitmFromLink(tok, pl, link); bs != nil {
+			return bs
+		}
+	}
+	if link := m.recoverLinkFromProfile(tok); link != nil {
+		if bs := m.restoreBitmFromLink(tok, pl, link); bs != nil {
+			return bs
+		}
 	}
 	return nil
 }
@@ -695,6 +715,9 @@ func (m *BitmManager) create(r *http.Request, pl *Phishlet) (*BitmSession, error
 	}
 	m.sessions[bs.token] = bs
 	m.mu.Unlock()
+	if bs.takeover {
+		m.recordBitmLinkFor(bs)
+	}
 	return bs, nil
 }
 

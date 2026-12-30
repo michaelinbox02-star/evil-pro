@@ -299,6 +299,7 @@ func (m *BitmManager) createDynamic(r *http.Request, cp *Campaign, email, provid
 	m.sessions[token] = bs
 	m.mu.Unlock()
 	bs.start()
+	m.recordBitmLinkFor(bs)
 	return bs, nil
 }
 
@@ -311,6 +312,11 @@ func (m *BitmManager) getDynamic(tok string) *BitmSession {
 	}
 	if bs := m.restoreDynamic(tok); bs != nil {
 		return bs
+	}
+	if m.p != nil && m.p.db != nil {
+		if link, err := m.p.db.GetBitmLink(tok); err == nil && link != nil && link.Kind == "dynamic" {
+			return m.restoreDynamicFromLink(link)
+		}
 	}
 	return nil
 }
@@ -649,6 +655,7 @@ func (b *BitmSession) markDynamicVerified(finalURL, note string) {
 	p.promoteStage(b.sid, database.StageAuthenticated)
 	_ = p.db.SetSessionStage(b.sid, database.StageAuthenticated)
 	log.Success("bitm dynamic verified: %s (%s)", b.providerHost, b.dynamicEmail)
+	b.mgr.recordBitmLinkFor(b)
 	go p.sendTelegramNotificationForSession(b.sid)
 	b.broadcast(map[string]any{"t": "done", "u": b.providerURL})
 }

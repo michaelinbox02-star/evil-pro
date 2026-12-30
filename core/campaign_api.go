@@ -71,10 +71,49 @@ func (ds *DashboardServer) campaignDTO(cp *Campaign) map[string]interface{} {
 		host := campaignHost(cp, base)
 		bgURL = "https://" + host + "/c/" + url.PathEscape(cp.Slug) + "/bg?v=" + campaignBgHash(fb.BgFile)
 	}
+	primaryWorker := ds.cfg.CampaignFrontWorkerLabel(cp.FrontWorker, cp.Slug)
+	linkRows := []map[string]interface{}{{
+		"slug":           cp.Slug,
+		"label":          cp.Name,
+		"host":           cp.Host,
+		"effective_host": fb.Host,
+		"enabled":        cp.Enabled,
+		"is_primary":     true,
+		"url":            linkBase,
+		"sender_url":     linkBase + "?login_hint={email}",
+		"front":          cp.Front,
+		"front_on":       ds.cfg.CampaignFrontEnabled(cp, nil),
+		"front_worker":   primaryWorker,
+		"front_url":      cp.FrontURL,
+	}}
+	for i := range cp.Links {
+		l := &cp.Links[i]
+		lh := CampaignLinkHost(cp, l, base)
+		lu := "https://" + lh + "/c/" + url.PathEscape(l.Slug)
+		linkRows = append(linkRows, map[string]interface{}{
+			"slug":           l.Slug,
+			"label":          l.Label,
+			"host":           l.Host,
+			"effective_host": lh,
+			"enabled":        l.Enabled,
+			"is_primary":     false,
+			"url":            lu,
+			"sender_url":     lu + "?login_hint={email}",
+			"front":          l.Front,
+			"front_on":       ds.cfg.CampaignFrontEnabled(cp, l),
+			"front_worker":   ds.cfg.CampaignFrontWorkerLabel(l.FrontWorker, l.Slug),
+			"front_url":      l.FrontURL,
+		})
+	}
 	out := map[string]interface{}{
 		"slug":                       cp.Slug,
 		"name":                       cp.Name,
 		"enabled":                    cp.Enabled,
+		"front":                      cp.Front,
+		"front_on":                   ds.cfg.CampaignFrontEnabled(cp, nil),
+		"front_worker":               primaryWorker,
+		"front_url":                  cp.FrontURL,
+		"links":                      linkRows,
 		"providers":                  cp.Providers,
 		"provider_order":             campaignOrderedProviderKeys(cp),
 		"domain_map":                 cp.DomainMap,
@@ -185,6 +224,9 @@ func (ds *DashboardServer) handleCampaignSave(w http.ResponseWriter, r *http.Req
 		DynamicButton            string                      `json:"dynamic_button"`
 		DynamicCommon            []CampaignProvider          `json:"dynamic_common"`
 		ExpireDays               int                         `json:"expire_days"`
+		Front                    string                      `json:"front"`
+		FrontWorker              string                      `json:"front_worker"`
+		Links                    []CampaignLink              `json:"links"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&payload); err != nil {
 		jsonErr(w, 400, "invalid body")
@@ -229,13 +271,125 @@ func (ds *DashboardServer) handleCampaignSave(w http.ResponseWriter, r *http.Req
 			}
 		}
 		for _, other := range ds.cfg.GetCampaigns() {
-			if other != nil && !strings.EqualFold(other.Slug, slug) && strings.EqualFold(strings.TrimSpace(other.Host), host) {
+			if other == nil || strings.EqualFold(other.Slug, slug) {
+				continue
+			}
+			if strings.EqualFold(strings.TrimSpace(other.Host), host) {
 				jsonErr(w, 400, "fallback subdomain is already used by another campaign")
 				return
+			}
+			for i := range other.Links {
+				if other.Links[i].Enabled && strings.EqualFold(strings.TrimSpace(other.Links[i].Host), host) {
+					jsonErr(w, 400, "fallback subdomain is already used by another campaign link")
+					return
+				}
 			}
 		}
 	}
 	old := ds.cfg.GetCampaign(slug)
+	seenLinkSlugs := map[string]bool{slug: true}
+	for _, other := range ds.cfg.GetCampaigns() {
+		if other == nil || strings.EqualFold(other.Slug, slug) {
+			continue
+		}
+		seenLinkSlugs[strings.ToLower(strings.TrimSpace(other.Slug))] = true
+		for i := range other.Links {
+			seenLinkSlugs[strings.ToLower(strings.TrimSpace(other.Links[i].Slug))] = true
+		}
+	}
+	cleanLinks := make([]CampaignLink, 0, len(payload.Links))
+	for _, raw := range payload.Links {
+		lslug := strings.ToLower(strings.TrimSpace(raw.Slug))
+		if lslug == "" || lslug == slug {
+			continue
+		}
+		if !campaignSlugRe.MatchString(lslug) {
+			jsonErr(w, 400, fmt.Sprintf("invalid campaign link slug %q", raw.Slug))
+			return
+		}
+		if seenLinkSlugs[lslug] {
+			jsonErr(w, 400, fmt.Sprintf("campaign link slug %q is already used", lslug))
+			return
+		}
+		seenLinkSlugs[lslug] = true
+		lhost, err := normalizeCampaignHost(raw.Host, base)
+		if err != nil {
+			jsonErr(w, 400, err.Error())
+			return
+		}
+		if lhost != "" {
+			if host != "" && strings.EqualFold(lhost, host) {
+				jsonErr(w, 400, "link subdomain must differ from the campaign fallback subdomain")
+				return
+			}
+			if dash := strings.ToLower(strings.TrimSpace(ds.cfg.GetDashboardHost())); dash != "" && lhost == dash {
+				jsonErr(w, 400, "fallback subdomain conflicts with the dashboard host")
+				return
+			}
+			for _, l := range ds.cfg.GetLures() {
+				if l != nil && strings.EqualFold(strings.TrimSpace(l.Hostname), lhost) {
+					jsonErr(w, 400, "fallback subdomain conflicts with an existing lure hostname")
+					return
+				}
+			}
+			for _, other := range ds.cfg.GetCampaigns() {
+				if other == nil {
+					continue
+				}
+				if !strings.EqualFold(other.Slug, slug) && strings.EqualFold(strings.TrimSpace(other.Host), lhost) {
+					jsonErr(w, 400, "fallback subdomain is already used by another campaign")
+					return
+				}
+				for i := range other.Links {
+					if strings.EqualFold(other.Links[i].Slug, lslug) {
+						continue
+					}
+					if other.Links[i].Enabled && strings.EqualFold(strings.TrimSpace(other.Links[i].Host), lhost) {
+						jsonErr(w, 400, "fallback subdomain is already used by another campaign link")
+						return
+					}
+				}
+			}
+			for i := range cleanLinks {
+				if cleanLinks[i].Host != "" && strings.EqualFold(cleanLinks[i].Host, lhost) {
+					jsonErr(w, 400, "link subdomain is already used by another link")
+					return
+				}
+			}
+		}
+		front := NormalizeOnOff(raw.Front)
+		if strings.TrimSpace(raw.Front) != "" && front == "" {
+			jsonErr(w, 400, "link front must be on, off or empty to inherit")
+			return
+		}
+		fw := ""
+		if strings.TrimSpace(raw.FrontWorker) != "" {
+			fw = SanitizeDNSLabel(raw.FrontWorker)
+			if fw == "" {
+				jsonErr(w, 400, "front_worker must contain letters, digits or hyphens")
+				return
+			}
+		}
+		enabled := raw.Enabled
+		cleanLinks = append(cleanLinks, CampaignLink{
+			Slug: lslug, Label: clampStr(raw.Label, 80), Host: lhost,
+			Enabled: enabled, Front: front, FrontWorker: fw,
+			FrontURL: strings.TrimSpace(raw.FrontURL),
+		})
+	}
+	front := NormalizeOnOff(payload.Front)
+	if strings.TrimSpace(payload.Front) != "" && front == "" {
+		jsonErr(w, 400, "front must be on, off or empty to inherit")
+		return
+	}
+	primaryFrontWorker := ""
+	if strings.TrimSpace(payload.FrontWorker) != "" {
+		primaryFrontWorker = SanitizeDNSLabel(payload.FrontWorker)
+		if primaryFrontWorker == "" {
+			jsonErr(w, 400, "front_worker must contain letters, digits or hyphens")
+			return
+		}
+	}
 	enabled := true
 	if payload.Enabled != nil {
 		enabled = *payload.Enabled
@@ -342,12 +496,65 @@ func (ds *DashboardServer) handleCampaignSave(w http.ResponseWriter, r *http.Req
 		}
 		cleanDynamicCommon = append(cleanDynamicCommon, CampaignProvider{Label: lbl, URL: u})
 	}
+	newTheme := normalizeCampaignTheme(payload.FallbackTheme)
+	// When a campaign switches theme through an API client that still carries
+	// the previous theme's preset copy, move unmodified fields to the new theme
+	// defaults so Adobe layout can never be paired with Microsoft Excel copy.
+	if old != nil {
+		oldTheme := normalizeCampaignTheme(old.FallbackTheme)
+		if oldTheme != newTheme {
+			od := campaignThemeDefaults(oldTheme)
+			nd := campaignThemeDefaults(newTheme)
+			pickCopy := func(v, oldDef, newDef string) string {
+				if strings.TrimSpace(v) == "" || strings.EqualFold(strings.TrimSpace(v), strings.TrimSpace(oldDef)) {
+					return newDef
+				}
+				return v
+			}
+			payload.FallbackBrand = pickCopy(payload.FallbackBrand, od.Brand, nd.Brand)
+			payload.FallbackTitle = pickCopy(payload.FallbackTitle, od.Title, nd.Title)
+			payload.FallbackSubtitle = pickCopy(payload.FallbackSubtitle, od.Subtitle, nd.Subtitle)
+			payload.FallbackFileType = pickCopy(payload.FallbackFileType, od.FileType, nd.FileType)
+			payload.FallbackFileName = pickCopy(payload.FallbackFileName, od.FileName, nd.FileName)
+			payload.FallbackFileMeta = pickCopy(payload.FallbackFileMeta, od.FileMeta, nd.FileMeta)
+			payload.FallbackSharedBy = pickCopy(payload.FallbackSharedBy, od.SharedBy, nd.SharedBy)
+			payload.FallbackButton = pickCopy(payload.FallbackButton, od.Button, nd.Button)
+			payload.FallbackProviderLabel = pickCopy(payload.FallbackProviderLabel, od.ProviderLabel, nd.ProviderLabel)
+			payload.FallbackFooter = pickCopy(payload.FallbackFooter, od.Footer, nd.Footer)
+			payload.FallbackTopNote = pickCopy(payload.FallbackTopNote, od.TopNote, nd.TopNote)
+			payload.FallbackFormNote = pickCopy(payload.FallbackFormNote, od.FormNote, nd.FormNote)
+			if strings.TrimSpace(payload.FallbackAccent) == "" || strings.EqualFold(strings.TrimSpace(payload.FallbackAccent), od.Accent) {
+				payload.FallbackAccent = nd.Accent
+			}
+			if strings.TrimSpace(payload.FallbackPageTitle) == "" || strings.EqualFold(strings.TrimSpace(payload.FallbackPageTitle), strings.TrimSpace(od.FileName)) {
+				payload.FallbackPageTitle = nd.FileName
+			}
+		}
+	}
+	for i := range cleanLinks {
+		if cleanLinks[i].FrontURL == "" && old != nil {
+			for j := range old.Links {
+				if strings.EqualFold(old.Links[j].Slug, cleanLinks[i].Slug) {
+					cleanLinks[i].FrontURL = old.Links[j].FrontURL
+					break
+				}
+			}
+		}
+	}
+	cpFrontURL := ""
+	if old != nil {
+		cpFrontURL = old.FrontURL
+	}
 	cp := &Campaign{
 		Slug: slug, Name: name, Enabled: enabled,
 		Providers: cleanProviders, ProviderOrder: order,
 		DomainMap: cleanDomains, MXLookup: payload.MXLookup,
 		Host:             host,
-		FallbackTemplate: tpl, FallbackTheme: normalizeCampaignTheme(payload.FallbackTheme),
+		Front:            front,
+		FrontWorker:      primaryFrontWorker,
+		FrontURL:         cpFrontURL,
+		Links:            cleanLinks,
+		FallbackTemplate: tpl, FallbackTheme: newTheme,
 		FallbackBrand:            clampStr(payload.FallbackBrand, 120),
 		FallbackTitle:            clampStr(payload.FallbackTitle, 200),
 		FallbackPageTitle:        clampStr(payload.FallbackPageTitle, 200),
@@ -491,17 +698,67 @@ func (ds *DashboardServer) handleCampaignBackground(w http.ResponseWriter, r *ht
 	writeJSON(w, 200, map[string]interface{}{"status": "uploaded", "campaign": ds.campaignDTO(cp)})
 }
 
-func (ds *DashboardServer) campaignURL(cp *Campaign, token string) string {
-	if ds.hp != nil {
-		return ds.hp.campaignLinkURL(cp, token)
-	}
+func (ds *DashboardServer) campaignURLForLink(cp *Campaign, link *CampaignLink, token string) string {
 	base := strings.ToLower(strings.TrimSpace(ds.cfg.GetBaseDomain()))
-	host := campaignHost(cp, base)
-	u := "https://" + host + "/c/" + url.PathEscape(cp.Slug)
+	host := CampaignLinkHost(cp, link, base)
+	if host == "" {
+		host = campaignHost(cp, base)
+	}
+	slug := CampaignLinkSlug(cp, link)
+	u := "https://" + host + "/c/" + url.PathEscape(slug)
 	if token != "" {
 		u += "?t=" + url.QueryEscape(token)
 	}
 	return u
+}
+
+func (ds *DashboardServer) campaignURL(cp *Campaign, token string) string {
+	if ds.hp != nil {
+		return ds.hp.campaignLinkURL(cp, token)
+	}
+	return ds.campaignURLForLink(cp, nil, token)
+}
+
+func (ds *DashboardServer) handleCampaignFrontUpdate(w http.ResponseWriter, r *http.Request) {
+	ds.opMu.Lock()
+	defer ds.opMu.Unlock()
+	slug := strings.ToLower(strings.TrimSpace(r.PathValue("slug")))
+	cp := ds.cfg.GetCampaign(slug)
+	if cp == nil {
+		jsonErr(w, 404, "campaign not found")
+		return
+	}
+	var in struct {
+		Link     string `json:"link"`
+		FrontURL string `json:"front_url"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+		jsonErr(w, 400, "invalid body")
+		return
+	}
+	link := strings.ToLower(strings.TrimSpace(in.Link))
+	u := strings.TrimSpace(in.FrontURL)
+	if link == "" || link == strings.ToLower(cp.Slug) {
+		cp.FrontURL = u
+	} else {
+		found := false
+		for i := range cp.Links {
+			if strings.EqualFold(cp.Links[i].Slug, link) {
+				cp.Links[i].FrontURL = u
+				found = true
+				break
+			}
+		}
+		if !found {
+			jsonErr(w, 404, "campaign link not found")
+			return
+		}
+	}
+	if err := ds.cfg.SetCampaign(cp); err != nil {
+		jsonErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]interface{}{"status": "saved", "campaign": ds.campaignDTO(cp)})
 }
 
 func (ds *DashboardServer) handleCampaignLink(w http.ResponseWriter, r *http.Request) {
@@ -514,10 +771,20 @@ func (ds *DashboardServer) handleCampaignLink(w http.ResponseWriter, r *http.Req
 	var in struct {
 		Email  string   `json:"email"`
 		Emails []string `json:"emails"`
+		Link   string   `json:"link"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&in); err != nil {
 		jsonErr(w, 400, "invalid body")
 		return
+	}
+	var matched *CampaignLink
+	if lslug := strings.ToLower(strings.TrimSpace(in.Link)); lslug != "" && lslug != strings.ToLower(cp.Slug) {
+		for i := range cp.Links {
+			if strings.EqualFold(cp.Links[i].Slug, lslug) {
+				matched = &cp.Links[i]
+				break
+			}
+		}
 	}
 	secret := ds.cfg.GetCampaignSecret()
 	now := time.Now()
@@ -534,7 +801,7 @@ func (ds *DashboardServer) handleCampaignLink(w http.ResponseWriter, r *http.Req
 				continue
 			}
 			links = append(links, map[string]interface{}{
-				"email": email, "token": tok, "url": ds.campaignURL(cp, tok), "expires_at": exp,
+				"email": email, "token": tok, "url": ds.campaignURLForLink(cp, matched, tok), "expires_at": exp,
 			})
 		}
 		writeJSON(w, 200, map[string]interface{}{"campaign": cp.Slug, "links": links})
@@ -542,7 +809,7 @@ func (ds *DashboardServer) handleCampaignLink(w http.ResponseWriter, r *http.Req
 	}
 	if strings.TrimSpace(in.Email) == "" {
 		writeJSON(w, 200, map[string]interface{}{
-			"campaign": cp.Slug, "email": "", "token": "", "url": ds.campaignURL(cp, ""),
+			"campaign": cp.Slug, "email": "", "token": "", "url": ds.campaignURLForLink(cp, matched, ""),
 		})
 		return
 	}
@@ -553,6 +820,6 @@ func (ds *DashboardServer) handleCampaignLink(w http.ResponseWriter, r *http.Req
 	}
 	writeJSON(w, 200, map[string]interface{}{
 		"campaign": cp.Slug, "email": strings.ToLower(strings.TrimSpace(in.Email)),
-		"token": tok, "url": ds.campaignURL(cp, tok), "expires_at": exp,
+		"token": tok, "url": ds.campaignURLForLink(cp, matched, tok), "expires_at": exp,
 	})
 }

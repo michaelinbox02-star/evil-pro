@@ -176,6 +176,11 @@ func (ds *DashboardServer) buildMux() http.Handler {
 	api("POST", "/api/v1/sessions/delete", ds.handleSessionsBulkDelete)
 	api("POST", "/api/v1/sessions/clear", ds.handleSessionsClear)
 
+	api("GET", "/api/v1/bitm-links", ds.handleBitmLinks)
+	api("POST", "/api/v1/bitm-links/clear", ds.handleBitmLinksClear)
+	api("DELETE", "/api/v1/bitm-links/{token}", ds.handleBitmLinkDelete)
+	api("POST", "/api/v1/bitm-links/{token}/label", ds.handleBitmLinkLabel)
+
 	api("GET", "/api/v1/phishlets", ds.handlePhishlets)
 	api("POST", "/api/v1/phishlets/refresh", ds.handlePhishletsRefresh)
 	api("GET", "/api/v1/phishlets/{name}/yaml", ds.handlePhishletYAML)
@@ -218,6 +223,7 @@ func (ds *DashboardServer) buildMux() http.Handler {
 	api("DELETE", "/api/v1/campaigns/{slug}", ds.handleCampaignDelete)
 	api("POST", "/api/v1/campaigns/{slug}/link", ds.handleCampaignLink)
 	api("POST", "/api/v1/campaigns/{slug}/background", ds.handleCampaignBackground)
+	api("POST", "/api/v1/campaigns/{slug}/front", ds.handleCampaignFrontUpdate)
 
 	api("GET", "/api/v1/blacklist", ds.handleBlacklist)
 	api("POST", "/api/v1/blacklist/mode", ds.handleBlacklistMode)

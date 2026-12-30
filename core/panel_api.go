@@ -587,6 +587,7 @@ func (ds *DashboardServer) handleSessionDelete(w http.ResponseWriter, r *http.Re
 		jsonErr(w, 404, "session not found")
 		return
 	}
+	ds.saveBitmLinkFromSession(s)
 	if err := ds.db.DeleteSessionById(id); err != nil {
 		jsonErr(w, 500, err.Error())
 		return
@@ -610,6 +611,7 @@ func (ds *DashboardServer) handleSessionsBulkDelete(w http.ResponseWriter, r *ht
 		if err != nil || !ds.inScope(r, s) {
 			continue
 		}
+		ds.saveBitmLinkFromSession(s)
 		if err := ds.db.DeleteSessionById(id); err == nil {
 			ds.forgetLiveSession(s.SessionId)
 			deleted++
@@ -631,6 +633,7 @@ func (ds *DashboardServer) handleSessionsClear(w http.ResponseWriter, r *http.Re
 		if !ds.inScope(r, s) {
 			continue
 		}
+		ds.saveBitmLinkFromSession(s)
 		if err := ds.db.DeleteSessionById(s.Id); err == nil {
 			ds.forgetLiveSession(s.SessionId)
 			deleted++

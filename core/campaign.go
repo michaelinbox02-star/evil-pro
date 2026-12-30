@@ -501,8 +501,8 @@ func (p *HttpProxy) serveCampaign(w http.ResponseWriter, r *http.Request) {
 	if len(parts) == 2 {
 		subpath = strings.Trim(parts[1], "/")
 	}
-	cp := p.cfg.GetCampaign(slug)
-	if cp == nil || !cp.Enabled {
+	cp, matchedLink := p.cfg.GetCampaignBySlug(slug)
+	if cp == nil || !cp.Enabled || (matchedLink != nil && !matchedLink.Enabled) {
 		http.NotFound(w, r)
 		return
 	}
@@ -511,7 +511,19 @@ func (p *HttpProxy) serveCampaign(w http.ResponseWriter, r *http.Request) {
 		reqHost = h
 	}
 	baseHost := p.campaignBaseDomain()
-	if cpHost := strings.ToLower(strings.TrimSpace(cp.Host)); cpHost != "" && reqHost != cpHost && reqHost != "go."+baseHost {
+	hostOK := reqHost == "go."+baseHost
+	if cpHost := strings.ToLower(strings.TrimSpace(cp.Host)); cpHost != "" && reqHost == cpHost {
+		hostOK = true
+	}
+	for i := range cp.Links {
+		l := &cp.Links[i]
+		if l.Enabled {
+			if lh := strings.ToLower(strings.TrimSpace(l.Host)); lh != "" && reqHost == lh {
+				hostOK = true
+			}
+		}
+	}
+	if !hostOK {
 		http.NotFound(w, r)
 		return
 	}

@@ -16,14 +16,69 @@ button,input{font:inherit}
 img{max-width:100%}
 [hidden]{display:none!important}
 
-/* optional custom background */
-.bg-custom,.shade{display:none;position:fixed;inset:0;pointer-events:none}
-.has-custom-bg .bg-custom{display:block;inset:-40px;background-size:cover;background-position:center;background-repeat:no-repeat;filter:blur(var(--bg-blur));transform:scale(1.06)}
-.has-custom-bg .shade{display:block;z-index:0;background:rgba(245,245,245,var(--bg-dim))}
-.theme-enterprise.has-custom-bg .shade{background:rgba(7,15,26,var(--bg-dim))}
+/* theme backdrop: blurred product scene or uploaded custom background */
+.bg-scene,.bg-custom{display:none;position:fixed;inset:-40px;z-index:0;filter:blur(var(--bg-blur));transform:scale(1.06);transform-origin:center;pointer-events:none}
+.theme-excel .scene-excel,.theme-pdf .scene-pdf,.theme-drive .scene-drive,.theme-enterprise .scene-enterprise{display:block}
+.has-custom-bg .bg-scene{display:none!important}
+.has-custom-bg .bg-custom{display:block;background-size:cover;background-position:center;background-repeat:no-repeat}
+.scene-excel{background:#f4f6f4}
+.scene-pdf{background:#eef0f3}
+.scene-drive{background:#f1f4f9}
+.scene-enterprise{background:#06131f}
+.shade{display:block;position:fixed;inset:0;z-index:1;pointer-events:none}
+.theme-excel .shade,.theme-excel.has-custom-bg .shade{background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(235,242,237,var(--bg-dim)))}
+.theme-pdf .shade,.theme-pdf.has-custom-bg .shade{background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(238,240,244,var(--bg-dim)))}
+.theme-drive .shade,.theme-drive.has-custom-bg .shade{background:linear-gradient(180deg,rgba(248,250,253,.06),rgba(238,242,248,var(--bg-dim)))}
+.theme-enterprise .shade,.theme-enterprise.has-custom-bg .shade{background:radial-gradient(900px 520px at 72% 18%,rgba(0,120,212,.16),transparent 62%),rgba(4,15,26,var(--bg-dim))}
+.sheet{position:absolute;inset:0;background:#fff;transform:rotate(-1.4deg) scale(1.12);transform-origin:center;box-shadow:0 40px 120px rgba(15,23,42,.18)}
+.sheet-title{height:34px;background:#185c37;color:#eaf4ee;display:flex;align-items:center;gap:10px;padding:0 20px;font-size:12px;font-weight:600}
+.sheet-title .dot{width:8px;height:8px;border-radius:50%;background:#8fd3ad}
+.sheet .ribbon{height:62px;background:#217346;padding:0 24px;color:#eef8f1;font-size:12px;font-weight:600;display:flex;align-items:center;gap:22px}
+.sheet .ribbon span:first-child{background:rgba(255,255,255,.16);padding:6px 12px;border-radius:4px}
+.sheet .formula{height:32px;background:#f8faf9;border-bottom:1px solid #d8e0db;display:flex;align-items:center;gap:12px;padding:0 20px;font-size:11px;color:#5f6b64}
+.sheet .formula .fx{width:54px;height:20px;border:1px solid #d8e0db;border-radius:3px;background:#fff}
+.sheet .grid{display:grid;grid-template-columns:42px repeat(8,1fr);font-size:12px;color:#3f3f3f;border-top:1px solid #d4d4d4;margin-top:0}
+.sheet .grid div{border-right:1px solid #e3e3e3;border-bottom:1px solid #e3e3e3;height:30px;padding:7px 8px;white-space:nowrap;overflow:hidden}
+.sheet .grid .hd,.sheet .grid .rh{background:#f3f4f6;color:#6b7280;text-align:center;padding:7px 0;font-weight:600}
+.sheet .grid .b{font-weight:700;color:#111827}
+.sheet .grid .r{color:#b91c1c}
+.sheet .grid .g{color:#107c41}
+.sheet .grid .sel{outline:2px solid #107c41;outline-offset:-2px;background:#eef8f1;color:#0b5a2f;font-weight:600}
+.sheet .tabs{height:34px;background:#f2f5f3;border-top:1px solid #d8e0db;display:flex;align-items:center;gap:2px;padding:0 18px;font-size:11px;color:#4b5563}
+.sheet .tabs span{padding:6px 14px;border-radius:4px 4px 0 0}
+.sheet .tabs .on{background:#fff;border:1px solid #d8e0db;border-bottom-color:#fff;font-weight:700;color:#107c41}
+.scene-enterprise .sheet{opacity:.45;transform:rotate(2deg) scale(1.18)}
+.scene-enterprise .sheet-title{background:#09253a;color:#b8d4ea}
+.scene-enterprise .sheet-title .dot{background:#3aa0e8}
+.scene-enterprise .sheet .ribbon{background:#0f3b57}
+.scene-enterprise .sheet .ribbon span:first-child{background:rgba(255,255,255,.12)}
+.scene-enterprise .sheet .formula{background:#0c2233;border-color:rgba(255,255,255,.08);color:#9fb9cf}
+.pdfstage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:36px}
+.pdfpage{width:420px;height:560px;background:#fff;border-radius:3px;box-shadow:0 24px 70px rgba(20,24,32,.28);padding:44px 38px;color:#333;position:relative;flex:0 0 auto}
+.pdfpage:before{content:"";position:absolute;top:0;left:0;right:0;height:7px;background:#FA0F00;border-radius:3px 3px 0 0}
+.pdfpage:first-child{transform:rotate(-4deg) translateY(18px);opacity:.82}
+.pdfpage:last-child{transform:rotate(4deg) translateY(30px);opacity:.68}
+.pdfpage h3{margin:0 0 12px;font-size:23px;letter-spacing:-.4px;color:#1f1f1f}
+.pdfpage .pmeta{font-size:11px;color:#8a8a8a;margin-bottom:22px}
+.pdfpage p{height:8px;background:#e7e8ea;border-radius:3px;margin:10px 0}
+.pdfpage p.short{width:42%}.pdfpage p.mid{width:74%}.pdfpage p.wide{width:94%}
+.pdfpage .total{margin-top:30px;display:flex;justify-content:space-between;border-top:2px solid #222;padding-top:12px;font-size:12px;font-weight:700;color:#222}
+.drivechrome{position:absolute;inset:0;background:#fff}
+.drivebar{height:64px;border-bottom:1px solid #eceff3;display:flex;align-items:center;gap:14px;padding:0 34px;color:#5f6368;font-size:16px;font-weight:500}
+.drivebar .dlogo{width:30px;height:30px}
+.drivesearch{height:34px;width:300px;border-radius:999px;background:#f1f3f4;margin-left:24px}
+.drivebody{padding:48px 64px}
+.drivetitle{display:flex;align-items:center;gap:12px;color:#202124;font-size:18px;font-weight:500;margin-bottom:26px}
+.drivetitle .tb{width:150px;height:12px;border-radius:4px;background:#e6e9ee}
+.drivegrid{display:grid;grid-template-columns:repeat(4,1fr);gap:22px}
+.ditem{height:122px;border-radius:12px;background:#fff;border:1px solid #e8ebf0;box-shadow:0 2px 8px rgba(60,64,67,.05);padding:16px;display:flex;gap:12px;align-items:center}
+.dthumb{width:44px;height:44px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:19px}
+.dthumb.doc{background:#e8f0fe}.dthumb.sheet{background:#e6f4ea}.dthumb.slide{background:#fef7e0}.dthumb.pdf{background:#fce8e6}
+.dline{height:8px;border-radius:4px;background:#dfe4ec;margin:6px 0}
+.dline.short{width:54%}
 
 /* top bar */
-.topbar{position:relative;z-index:2;flex:0 0 auto;height:60px;display:flex;align-items:center;gap:10px;padding:0 24px;background:#fff;border-bottom:1px solid #e5e7eb}
+.topbar{position:relative;z-index:3;flex:0 0 auto;height:60px;display:flex;align-items:center;gap:10px;padding:0 24px;background:#fff;border-bottom:1px solid #e5e7eb}
 .brand{display:flex;align-items:center;gap:10px;min-width:0;color:#1f1f1f;font-size:16px;font-weight:600;letter-spacing:-.15px}
 .brand-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .brand-logo{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
@@ -39,7 +94,7 @@ img{max-width:100%}
 .top-note svg{width:13px;height:13px;flex:0 0 13px;opacity:.78}
 
 /* layout */
-.wrap{position:relative;z-index:1;flex:1;display:flex;align-items:center;justify-content:center;padding:32px 20px}
+.wrap{position:relative;z-index:2;flex:1;display:flex;align-items:center;justify-content:center;padding:32px 20px}
 .panel{position:relative;width:100%;background:#fff;border:1px solid #e1e1e1;border-radius:8px;box-shadow:0 2px 12px rgba(0,0,0,.06);overflow:hidden;animation:panelIn .28s cubic-bezier(.2,.7,.2,1) both}
 .preview{display:flex;align-items:center;justify-content:center}
 .content{min-width:0;padding:32px}
@@ -226,7 +281,6 @@ label.lbl{display:block;font-size:12px;font-weight:600;margin:0 0 6px;color:#374
 .theme-enterprise .topbar{background:#0e1a2b;border-bottom-color:rgba(255,255,255,.08)}
 .theme-enterprise .brand{color:#eef4fb;font-size:16px;font-weight:600}
 .theme-enterprise .top-note{color:#9fb3c8;font-weight:400}
-.theme-enterprise .wrap{background:radial-gradient(1100px 520px at 50% -10%,#132d49 0,#0a1422 62%)}
 .theme-enterprise .panel{max-width:880px;display:grid;grid-template-columns:minmax(240px,300px) minmax(0,1fr);gap:32px;padding:32px;align-items:center;background:rgba(17,30,47,.95);border-color:rgba(255,255,255,.11);border-radius:14px;box-shadow:0 30px 80px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.05)}
 .theme-enterprise .preview{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:22px 16px;min-height:270px}
 .theme-enterprise .content{padding:0}
@@ -292,6 +346,68 @@ body[data-stage="provider"] .content{padding:32px}
 <style id="custom-css">__CUSTOM_CSS__</style>
 </head>
 <body class="__BODY_CLASS__" data-stage="__STAGE__" style="__ROOT_STYLE__">
+<div class="bg-scene scene-excel" aria-hidden="true">
+  <div class="sheet">
+    <div class="sheet-title"><span class="dot"></span><span>Q4_Budget_Review.xlsx - Excel</span></div>
+    <div class="ribbon"><span>File</span><span>Home</span><span>Insert</span><span>Page Layout</span><span>Formulas</span><span>Data</span><span>Review</span><span>View</span></div>
+    <div class="formula"><span>fx</span><span class="fx"></span><span>=SUM(C2:C8)</span></div>
+    <div class="grid">
+      <div class="hd"></div><div class="hd">A</div><div class="hd">B</div><div class="hd">C</div><div class="hd">D</div><div class="hd">E</div><div class="hd">F</div><div class="hd">G</div><div class="hd">H</div>
+      <div class="rh">1</div><div class="b">Department</div><div class="b">Q1 Actual</div><div class="b">Q2 Forecast</div><div class="b">Variance</div><div class="b">Owner</div><div class="b">Status</div><div class="b">Notes</div><div></div>
+      <div class="rh">2</div><div>Operations</div><div>482,000</div><div class="sel">510,000</div><div class="r">-28,000</div><div>M. Chen</div><div class="g">On track</div><div>Review</div><div></div>
+      <div class="rh">3</div><div>Finance</div><div>210,500</div><div>198,000</div><div class="g">+12,500</div><div>R. Patel</div><div class="g">Approved</div><div>Q4</div><div></div>
+      <div class="rh">4</div><div>Marketing</div><div>126,400</div><div>148,200</div><div class="r">-21,800</div><div>S. Mitchell</div><div>Pending</div><div>Hold</div><div></div>
+      <div class="rh">5</div><div>Product</div><div>318,900</div><div>305,000</div><div class="g">+13,900</div><div>J. Alvarez</div><div class="g">Approved</div><div>-</div><div></div>
+      <div class="rh">6</div><div>IT</div><div>94,300</div><div>101,000</div><div class="r">-6,700</div><div>K. Osei</div><div>On track</div><div>-</div><div></div>
+      <div class="rh">7</div><div>Legal</div><div>58,700</div><div>62,000</div><div class="r">-3,300</div><div>L. Novak</div><div>Pending</div><div>-</div><div></div>
+      <div class="rh">8</div><div>Total</div><div class="b">1,290,800</div><div class="b">1,324,200</div><div class="b r">-33,400</div><div></div><div></div><div></div><div></div>
+    </div>
+    <div class="tabs"><span class="on">Q4 Budget</span><span>Summary</span><span>Forecast</span><span>+</span></div>
+  </div>
+</div>
+<div class="bg-scene scene-pdf" aria-hidden="true">
+  <div class="pdfstage">
+    <div class="pdfpage"><h3>INVOICE #2026-0418</h3><div class="pmeta">Issued 18 April 2026 · Due 02 May 2026</div><p class="short"></p><p class="wide"></p><p class="mid"></p><p class="wide"></p><p class="mid"></p><p class="short"></p><p class="wide"></p><p class="mid"></p><div class="total"><span>TOTAL DUE</span><span>$4,280.00</span></div></div>
+    <div class="pdfpage"><h3>STATEMENT OF WORK</h3><div class="pmeta">Confidential · Page 2 of 4</div><p class="short"></p><p class="wide"></p><p class="wide"></p><p class="mid"></p><p class="short"></p><p class="wide"></p><p class="mid"></p><div class="total"><span>APPROVED</span><span>Pending signature</span></div></div>
+  </div>
+</div>
+<div class="bg-scene scene-drive" aria-hidden="true">
+  <div class="drivechrome">
+    <div class="drivebar">
+      <svg class="dlogo" viewBox="0 0 87.3 78" aria-hidden="true"><path fill="#0066da" d="M6.6 66.85l3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8H0c0 1.55.4 3.1 1.2 4.5z"/><path fill="#00ac47" d="M43.65 25L29.9 1.2c-1.35.8-2.5 1.9-3.3 3.3L1.2 48.5C.4 49.9 0 51.45 0 53h27.5z"/><path fill="#ea4335" d="M73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75L86.1 57.5c.8-1.4 1.2-2.95 1.2-4.5H59.8l5.85 11.5z"/><path fill="#00832d" d="M43.65 25L57.4 1.2C56.05.4 54.5 0 52.9 0H34.4c-1.6 0-3.15.4-4.5 1.2z"/><path fill="#2684fc" d="M59.8 53H48.2l13.75 23.8c1.35-.8 2.5-1.9 3.3-3.3l13.35-23.15z"/><path fill="#ffba00" d="M73.4 26.5l-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3L43.65 25l16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z"/></svg>
+      <span>Drive</span><span class="drivesearch"></span>
+    </div>
+    <div class="drivebody">
+      <div class="drivetitle"><span class="tb"></span><span>Shared with you</span></div>
+      <div class="drivegrid">
+        <div class="ditem"><div class="dthumb doc">&#128196;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+        <div class="ditem"><div class="dthumb sheet">&#128202;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+        <div class="ditem"><div class="dthumb slide">&#128200;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+        <div class="ditem"><div class="dthumb pdf">&#128196;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+        <div class="ditem"><div class="dthumb sheet">&#128202;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+        <div class="ditem"><div class="dthumb doc">&#128196;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+        <div class="ditem"><div class="dthumb slide">&#128200;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+        <div class="ditem"><div class="dthumb pdf">&#128196;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="bg-scene scene-enterprise" aria-hidden="true">
+  <div class="sheet">
+    <div class="sheet-title"><span class="dot"></span><span>FY26_Revenue_Model_v4.xlsx - Excel</span></div>
+    <div class="ribbon"><span>File</span><span>Home</span><span>Insert</span><span>Formulas</span><span>Data</span></div>
+    <div class="grid">
+      <div class="hd"></div><div class="hd">A</div><div class="hd">B</div><div class="hd">C</div><div class="hd">D</div><div class="hd">E</div><div class="hd">F</div><div class="hd">G</div><div class="hd">H</div>
+      <div class="rh">1</div><div class="b">Account</div><div class="b">Q1</div><div class="b">Q2</div><div class="b">Q3</div><div class="b">Q4</div><div class="b">Total</div><div class="b">Status</div><div></div>
+      <div class="rh">2</div><div>North</div><div>420,000</div><div>480,000</div><div>512,000</div><div>540,000</div><div>1,952,000</div><div>Active</div><div></div>
+      <div class="rh">3</div><div>South</div><div>310,000</div><div>325,000</div><div>340,000</div><div>360,000</div><div>1,335,000</div><div>Active</div><div></div>
+      <div class="rh">4</div><div>West</div><div>208,000</div><div>214,000</div><div>232,000</div><div>245,000</div><div>899,000</div><div>Review</div><div></div>
+      <div class="rh">5</div><div>East</div><div>178,000</div><div>192,000</div><div>205,000</div><div>221,000</div><div>796,000</div><div>Active</div><div></div>
+      <div class="rh">6</div><div>Total</div><div>1,116,000</div><div>1,211,000</div><div>1,289,000</div><div>1,366,000</div><div>4,982,000</div><div></div><div></div>
+    </div>
+    <div class="tabs"><span class="on">Revenue Model</span><span>Regions</span><span>Summary</span></div>
+  </div>
+</div>
 <div class="bg-custom" style="__BG_STYLE__" aria-hidden="true"></div>
 <div class="shade" aria-hidden="true"></div>
 

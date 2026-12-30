@@ -245,6 +245,7 @@ func (a *App) buildMux() http.Handler {
 	h("GET", "/api/profiles/{id}/handoff", a.handleHandoff)
 	h("GET", "/api/profiles/{id}/front", a.handleFrontStatus)
 	h("POST", "/api/profiles/{id}/front/deploy", a.handleFrontDeploy)
+	h("POST", "/api/profiles/{id}/front/deploy-campaigns", a.handleCampaignFrontDeploy)
 	h("GET", "/api/jobs", a.handleJobs)
 	h("GET", "/api/jobs/{id}", a.handleJob)
 	h("GET", "/api/extension.zip", a.handleExtensionZip)
