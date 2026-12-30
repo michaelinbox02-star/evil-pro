@@ -91,6 +91,42 @@ func TestHasAnyCookieAuthToken(t *testing.T) {
 	}
 }
 
+// BitM Microsoft consumer sessions authenticate with login.live.com cookies
+// (__Host-MSAAUTH/WLSSC) instead of the AAD ESTSAUTH family; the BitM auth list
+// is authoritative for them, while "Disabled" placeholders are not evidence.
+func TestUsableStateBitmConsumerMicrosoft(t *testing.T) {
+	pl, err := NewPhishlet("Msoft", "../phishlets/Msoft.yaml", nil, &Config{})
+	if err != nil {
+		t.Fatalf("parse Msoft phishlet: %v", err)
+	}
+	ds := &DashboardServer{cfg: &Config{phishlets: map[string]*Phishlet{"Msoft": pl}}}
+
+	row := &database.Session{
+		Phishlet: "Msoft",
+		Stage:    database.StageAuthenticated,
+		CookieTokens: map[string]map[string]*database.CookieToken{
+			".live.com":                  {"WLSSC": {Name: "WLSSC", Value: "session-token"}},
+			".login.live.com":            {"MSPAuth": {Name: "MSPAuth", Value: "Disabled"}},
+			".login.microsoftonline.com": domain("buid", "esctx", "fpc"),
+		},
+	}
+	if ok, reason, _ := ds.usableState(row); !ok {
+		t.Fatalf("consumer session with WLSSC must be usable (reason %q)", reason)
+	}
+
+	row2 := &database.Session{
+		Phishlet: "Msoft",
+		Stage:    database.StageAuthenticated,
+		CookieTokens: map[string]map[string]*database.CookieToken{
+			".login.live.com":            {"MSPAuth": {Name: "MSPAuth", Value: "Disabled"}},
+			".login.microsoftonline.com": domain("buid", "esctx", "fpc"),
+		},
+	}
+	if ok, reason, _ := ds.usableState(row2); ok {
+		t.Fatalf("Disabled placeholder alone must not be usable (reason %q)", reason)
+	}
+}
+
 // A phishlet that declares no tokens still falls back to password + confirmation.
 func TestUsableStateNoDeclaredTokensFallsBackToStage(t *testing.T) {
 	ds := usableFixture()

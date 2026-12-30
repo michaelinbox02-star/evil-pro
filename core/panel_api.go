@@ -86,6 +86,17 @@ func (ds *DashboardServer) usableState(s *database.Session) (bool, string, []str
 		}
 		return false, "stage: " + stageName(st), nil
 	}
+	rs := &Session{CookieTokens: s.CookieTokens}
+	// BitM phishlets already declare the provider's real session cookies in
+	// bitm_auth_cookies (and freeze only after one of them arrives). That list
+	// also handles alternative flows — Microsoft consumer uses __Host-MSAAUTH/
+	// WLSSC instead of the AAD ESTSAUTH family — which the AND-shaped auth_tokens
+	// section cannot express.
+	if pl.Bitm {
+		if name := rs.BitmAuthCookie(pl.bitmAuthCookies); name != "" {
+			return true, "bitm auth cookie captured: " + name, nil
+		}
+	}
 	declared := 0
 	for _, v := range pl.cookieAuthTokens {
 		for _, at := range v {
@@ -101,7 +112,6 @@ func (ds *DashboardServer) usableState(s *database.Session) (bool, string, []str
 		}
 		return false, "stage: " + stageName(st), nil
 	}
-	rs := &Session{CookieTokens: s.CookieTokens}
 	missing := rs.MissingCookieAuthTokens(pl.cookieAuthTokens)
 	if len(missing) == 0 {
 		if rs.HasAnyCookieAuthToken(pl.cookieAuthTokens) {

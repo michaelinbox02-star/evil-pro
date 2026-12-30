@@ -2483,13 +2483,32 @@ var (
 // links and load normally through the mirror's <base>.
 func (b *BitmSession) inlineStyles(html, pageURL string) string {
 	raw := b.evalJSON(`(function(){
-		var out=[];
+		var out=[],styles=[],orig=null,dirty=null;
+		try{styles=Array.prototype.slice.call(document.querySelectorAll("style"));}catch(e){}
+		try{orig=window.__bmCSSText||null;dirty=window.__bmCSSDirty||null;}catch(e){}
 		for(var i=0;i<document.styleSheets.length;i++){
 			var s=document.styleSheets[i];
 			try{
-				var t="",rs=s.cssRules||[];
-				for(var j=0;j<rs.length;j++){t+=rs[j].cssText+"\n";}
-				if(t){out.push({u:s.href||"",t:t});}
+				var t="",rs=s.cssRules||[],owner=s.ownerNode,mapped=false;
+				if(orig){for(var k=0;k<rs.length;k++){try{if(orig.has(rs[k])){mapped=true;break;}}catch(e){}}}
+				if(owner&&owner.tagName==="STYLE"&&!mapped&&!(dirty&&dirty.has(s))){
+					var raw=owner.textContent||"";
+					if(raw.trim()!==""){t=raw;}
+				}
+				if(!t){
+					for(var j=0;j<rs.length;j++){
+						var r2=rs[j],z="";
+						if(orig){try{z=orig.get(r2)||"";}catch(e){}}
+						if(!z){z=r2.cssText||"";}
+						if(z){t+=z+"\n";}
+					}
+				}
+				if(!t){continue;}
+				if(s.href){out.push({u:s.href,t:t});}
+				else{
+					var idx=styles.indexOf(owner);
+					if(idx>=0){out.push({i:idx,t:t});}
+				}
 			}catch(e){}
 		}
 		return JSON.stringify(out);
@@ -2497,15 +2516,28 @@ func (b *BitmSession) inlineStyles(html, pageURL string) string {
 	var sheets []struct {
 		U string `json:"u"`
 		T string `json:"t"`
+		I *int   `json:"i"`
 	}
 	if raw == "" || json.Unmarshal([]byte(raw), &sheets) != nil {
 		return html
 	}
 	byURL := make(map[string]string, len(sheets))
+	byStyle := make(map[int]string)
 	for _, s := range sheets {
-		if s.U != "" && s.T != "" {
-			byURL[s.U] = s.T
+		if s.T == "" {
+			continue
 		}
+		if s.U != "" {
+			byURL[s.U] = s.T
+		} else if s.I != nil && *s.I >= 0 {
+			byStyle[*s.I] = s.T
+		}
+	}
+	// CSS-in-JS (Fluent UI / Griffel and friends) inserts rules straight into a
+	// <style> element's CSSOM; DOM.getOuterHTML only serializes the empty tag.
+	// Mirror those rules back into the matching tag or the page arrives unstyled.
+	if len(byStyle) > 0 {
+		html = bitmApplyStyleTags(html, byStyle)
 	}
 	if len(byURL) == 0 {
 		return html
@@ -2539,7 +2571,179 @@ func (b *BitmSession) inlineStyles(html, pageURL string) string {
 	})
 }
 
+func bitmASCIIHasPrefixFold(s, p string) bool {
+	if len(s) < len(p) {
+		return false
+	}
+	for i := 0; i < len(p); i++ {
+		a, b := s[i], p[i]
+		if a >= 'A' && a <= 'Z' {
+			a += 'a' - 'A'
+		}
+		if b >= 'A' && b <= 'Z' {
+			b += 'a' - 'A'
+		}
+		if a != b {
+			return false
+		}
+	}
+	return true
+}
+
+func bitmTagEnd(s string, from int) int {
+	var q byte
+	for i := from; i < len(s); i++ {
+		c := s[i]
+		if q != 0 {
+			if c == q {
+				q = 0
+			}
+			continue
+		}
+		if c == '"' || c == '\'' {
+			q = c
+			continue
+		}
+		if c == '>' {
+			return i + 1
+		}
+	}
+	return -1
+}
+
+func bitmFindCloseTag(s, name string, from int) int {
+	for i := from; i+len(name)+3 <= len(s); i++ {
+		if s[i] != '<' || s[i+1] != '/' || !bitmASCIIHasPrefixFold(s[i+2:], name) {
+			continue
+		}
+		c := s[i+2+len(name)]
+		if c == '>' || c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '/' {
+			return i
+		}
+	}
+	return -1
+}
+
+// bitmApplyStyleTags replaces the contents of each real <style> element with
+// the matching CSSOM text. It walks tags instead of using a regexp so a literal
+// "<style>" inside a script or template cannot shift the index mapping.
+func bitmApplyStyleTags(html string, byStyle map[int]string) string {
+	var b strings.Builder
+	b.Grow(len(html))
+	last, idx := 0, 0
+	changed := false
+	for i := 0; i < len(html); {
+		lt := strings.IndexByte(html[i:], '<')
+		if lt < 0 {
+			break
+		}
+		lt += i
+		if strings.HasPrefix(html[lt:], "<!--") {
+			end := strings.Index(html[lt+4:], "-->")
+			if end < 0 {
+				break
+			}
+			i = lt + 4 + end + 3
+			continue
+		}
+		if lt+1 >= len(html) {
+			break
+		}
+		if c := html[lt+1]; c == '!' || c == '?' || c == '/' {
+			end := bitmTagEnd(html, lt+2)
+			if end < 0 {
+				break
+			}
+			i = end
+			continue
+		}
+		j := lt + 1
+		for j < len(html) {
+			c := html[j]
+			if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == ':' {
+				j++
+			} else {
+				break
+			}
+		}
+		if j == lt+1 {
+			i = lt + 1
+			continue
+		}
+		name := strings.ToLower(html[lt+1 : j])
+		end := bitmTagEnd(html, j)
+		if end < 0 {
+			break
+		}
+		switch name {
+		case "script", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript", "template":
+			close := bitmFindCloseTag(html, name, end)
+			if close < 0 {
+				i = len(html)
+				break
+			}
+			ce := strings.IndexByte(html[close:], '>')
+			if ce < 0 {
+				i = len(html)
+				break
+			}
+			i = close + ce + 1
+		case "style":
+			close := bitmFindCloseTag(html, "style", end)
+			if close < 0 {
+				i = len(html)
+				break
+			}
+			ce := strings.IndexByte(html[close:], '>')
+			if ce < 0 {
+				i = len(html)
+				break
+			}
+			if text, ok := byStyle[idx]; ok {
+				b.WriteString(html[last:end])
+				b.WriteString(strings.ReplaceAll(text, "</style", "<\\/style"))
+				last = close
+				changed = true
+			}
+			idx++
+			i = close + ce + 1
+		default:
+			i = end
+		}
+	}
+	if !changed {
+		return html
+	}
+	b.WriteString(html[last:])
+	return b.String()
+}
+
 const bitmSnapLimit = 8 << 20
+
+// bitmCSSHookJS runs before page scripts and remembers the original text of
+// every rule inserted through CSSOM. Chromium's cssText serializer turns a
+// shorthand containing var() into pending-substitution longhands that print as
+// empty ("border-top-style: ; border-top-width: ;"), so re-serializing the
+// CSSOM in the mirror silently drops e.g. the border around Microsoft's OTP
+// inputs.
+const bitmCSSHookJS = `(function(){
+  try{
+    if(window.__bmCSSText) return;
+    var orig=CSSStyleSheet.prototype.insertRule;
+    var map=new WeakMap(),dirty=new WeakSet();
+    window.__bmCSSText=map;
+    window.__bmCSSDirty=dirty;
+    CSSStyleSheet.prototype.insertRule=function(rule,index){
+      var i=orig.apply(this,arguments);
+      try{
+        dirty.add(this);
+        var r=this.cssRules[i];
+        if(r) map.set(r,String(rule));
+      }catch(e){}
+      return i;
+    };
+  }catch(e){}
+})()`
 
 // mirrorHTML turns the remote document into something safe to inject: an
 // absolute base for the vendor's CSS and images, and a size cap. Scripts are
@@ -2591,6 +2795,17 @@ const bitmChildSnapJS = `(function(){
 					else if(d.options[j]) d.options[j].removeAttribute("selected");
 				}
 			}
+		}
+		var styleSrc=document.querySelectorAll("style"), styleDst=c.querySelectorAll("style");
+		for(var si=0;si<styleSrc.length && si<styleDst.length;si++){
+			try{
+				var st=styleSrc[si].sheet;
+				if(!(styleSrc[si].textContent||"").trim() && st && st.cssRules && st.cssRules.length){
+					var stxt="";
+					for(var sj=0;sj<st.cssRules.length;sj++){ stxt+=st.cssRules[sj].cssText+"\n"; }
+					if(stxt){ styleDst[si].textContent=stxt; }
+				}
+			}catch(e){}
 		}
 		var sheets={};
 		for(var si=0;si<document.styleSheets.length;si++){
@@ -2915,6 +3130,7 @@ func (b *BitmSession) run() {
 	b.page = page
 
 	b.call("Page.enable", nil)
+	b.installCSSHook()
 	log.Debug("bitm: profile sel=%d auto=%d", len(b.pl.bitmSelectors), len(b.pl.bitmAuto))
 	b.call("Network.enable", nil)
 	b.call("DOM.enable", nil)
@@ -3201,11 +3417,19 @@ func (b *BitmSession) attachTo(targetID string) bool {
 	return true
 }
 
+// installCSSHook installs the early CSSOM recorder in the current document and
+// in every document loaded by this page target.
+func (b *BitmSession) installCSSHook() {
+	b.call("Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": bitmCSSHookJS})
+	_ = b.eval(bitmCSSHookJS)
+}
+
 // useSession makes an attached page session the one the mirror drives and puts
 // the per-session domains and emulation in place.
 func (b *BitmSession) useSession(sess string) {
 	b.setSession(sess)
 	b.call("Page.enable", nil)
+	b.installCSSHook()
 	b.call("Network.enable", nil)
 	b.call("DOM.enable", nil)
 	b.call("CSS.enable", nil)
@@ -3667,7 +3891,7 @@ func (b *BitmSession) pollCookies() {
 			exp = time.Unix(int64(ck.Expires), 0)
 		}
 		s.AddCookieAuthToken(ck.Domain, ck.Name, ck.Value, ck.Path, ck.HTTPOnly, ck.Secure, exp)
-		if b.isAuthCookie(ck.Name) {
+		if b.isAuthCookie(ck.Name) && !strings.EqualFold(strings.TrimSpace(ck.Value), "Disabled") {
 			auth = true
 		}
 	}

@@ -2453,6 +2453,11 @@ func (p *HttpProxy) authEvidence(s *Session, pl *Phishlet) (bool, string) {
 		return false, "no session"
 	}
 	if pl != nil {
+		if pl.Bitm {
+			if name := s.BitmAuthCookie(pl.bitmAuthCookies); name != "" {
+				return true, "bitm auth cookie captured: " + name
+			}
+		}
 		declared := 0
 		for _, v := range pl.cookieAuthTokens {
 			for _, at := range v {

@@ -49,6 +49,29 @@ func TestBitmMirrorHTML(t *testing.T) {
 	}
 }
 
+func TestBitmApplyStyleTags(t *testing.T) {
+	in := `<html><head><script>var s="<style>x</style>";</script>` +
+		`<style></style><style media="(max-width: 1px)"></style>` +
+		`<template><style></style></template></head><body><style id="z"></style></body></html>`
+	css := map[int]string{
+		0: ".a{color:red}",
+		1: "@media (max-width: 1px){.b{color:blue}}",
+		2: ".c{color:green}",
+	}
+	out := bitmApplyStyleTags(in, css)
+	for _, want := range []string{
+		`var s="<style>x</style>"`,
+		`<style>.a{color:red}</style>`,
+		`<style media="(max-width: 1px)">@media (max-width: 1px){.b{color:blue}}</style>`,
+		`<template><style></style></template>`,
+		`<style id="z">.c{color:green}</style>`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %s", want, out)
+		}
+	}
+}
+
 func TestBitmShellServed(t *testing.T) {
 	m := &BitmManager{p: &HttpProxy{}}
 

@@ -146,6 +146,33 @@ func tokenMatches(at *CookieAuthToken, name string) bool {
 	return at.name == name
 }
 
+// BitmAuthCookie returns the first captured cookie whose name is listed as a
+// BitM auth cookie and whose value is usable. Microsoft sets MSPAuth/MSPProf to
+// the literal value "Disabled" on some consumer flows; those placeholders must
+// not count as evidence of a completed login.
+func (s *Session) BitmAuthCookie(names []string) string {
+	if s == nil || len(names) == 0 {
+		return ""
+	}
+	for _, toks := range s.CookieTokens {
+		for name, ck := range toks {
+			val := ""
+			if ck != nil {
+				val = strings.TrimSpace(ck.Value)
+			}
+			if val == "" || strings.EqualFold(val, "Disabled") {
+				continue
+			}
+			for _, want := range names {
+				if strings.EqualFold(want, name) {
+					return name
+				}
+			}
+		}
+	}
+	return ""
+}
+
 // HasAnyCookieAuthToken reports whether at least one declared auth cookie has
 // been captured. It distinguishes "no evidence at all" from "evidence complete",
 // which matters because a session that has not yet reached any declared domain

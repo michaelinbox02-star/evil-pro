@@ -295,7 +295,21 @@ const bitmShellHTML = `<!doctype html>
 
   /* ---- mirror ---- */
 
-  function kick() { if (document.documentElement) { document.documentElement.scrollTop = 0; } }
+  // AAD consumer pages often leave a huge empty band above the form (layout
+  // relies on JS positioning). If the primary heading/form sits below the
+  // fold, bring it into view; never force-scroll away from content the visitor
+  // is already looking at.
+  function kick() {
+    var anchor = document.querySelector("h1, [role=heading], form input:not([type=hidden]), form");
+    if (!anchor) {
+      if (document.documentElement) { document.documentElement.scrollTop = 0; }
+      return;
+    }
+    var r = anchor.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && r.top > innerHeight * 0.5) {
+      window.scrollTo(0, window.scrollY + r.top - 32);
+    }
+  }
 
   function syncAttr(from, to, names) {
     for (var i = 0; i < names.length; i++) {
