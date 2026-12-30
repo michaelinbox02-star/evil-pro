@@ -1,17 +1,17 @@
-# Server record — workaccountshq.com (193.5.250.116)
+# Server record - workaccountshq.com (191.217.223.182)
 
 Second engine box. Same fork, **no Cloudflare Worker front** (the `workaccountshq`
-zone stays shield-free on purpose — Microsoft flow, not Google).
+zone stays shield-free on purpose - Microsoft flow, not Google).
 
 | Item | Value |
 |---|---|
-| VPS | `193.5.250.116` (root, Ubuntu 24.04, 2 GB / 30 GB) |
+| VPS | `191.217.223.182` (root, Ubuntu 24.04, 4 GB / 60 GB) |
 | Config domain | `workaccountshq.com` |
 | Lure link | `https://login.workaccountshq.com/auth/login` (proxy), `https://signin.workaccountshq.com/auth/login` (Microsoft BitM), `https://mch.workaccountshq.com/auth/login` (made-in-china BitM), `https://ali.workaccountshq.com/MexSlimw` (Alibaba BitM), `https://mail163.workaccountshq.com/DBTpNmhs` (163.com BitM), `https://accounts.workaccountshq.com/CcgLWFzw` (Google BitM) |
 | Decoy (`unauth_url`) | `https://login.microsoftonline.com/` (302) |
 | Blacklist mode | `unauth` |
 | Phishlet | `o365new` (proxy), `Msoft` (BitM), `Mchina` (BitM), `Alibaba` (BitM native mirror), `Netease` (BitM native mirror), `google` (BitM) |
-| Dashboard | `http://193.5.250.116:5000`, `https://panel.workaccountshq.com`, `admin` / `lexpanel123` |
+| Dashboard | `http://191.217.223.182:5000`, `https://panel.workaccountshq.com`, `admin` / `lexpanel123` |
 | Service | `evilginx.service` (systemd, `Restart=always`, `LimitNOFILE=200000`) |
 | Binary | `/root/evilginx2/build/evilginx` (rebuilt from repo HEAD; `72575215beb9e7d3…` on 2026-12-19) |
 | BitM deps | Chrome 159 (`google-chrome-stable`), `xvfb.service` (:99), `bitm-wm.service` (openbox) |
@@ -19,6 +19,31 @@ zone stays shield-free on purpose — Microsoft flow, not Google).
 | Wildcard cert | `/root/evilginx2/cfg/crt/wildcard/` + certbot DNS-01 renewal hook |
 | Cloudflare zone | `54ed08620f4e9e377cc276296ddaf44e` (records are DNS-only/grey) |
 | Telegram | enabled, same bot/chat as platoveriour (captures deliver a `.txt`) |
+
+## Migration 2026-12-30 (from 193.5.250.116)
+
+Migrated the live engine to the new VPS `191.217.223.182` (Ubuntu 24.04,
+4 GB RAM / 60 GB disk, 3 vCPU):
+
+1. Installed the same runtime stack: Chrome 159 (`google-chrome-stable`), Xvfb,
+   openbox, certbot + Cloudflare DNS plugin, xdotool, python3-websocket, ufw.
+2. Copied the complete `/root/evilginx2` tree (config, `data.db`, wildcard certs,
+   GeoIP, redirects, files, blacklist, captures and all 13 BitM profiles),
+   `/root/.secrets/cloudflare.ini`, `/etc/letsencrypt` (including the wildcard
+   deploy hook) and the systemd units.
+3. Changed `general.external_ipv4` in `cfg/config.json` to `191.217.223.182`;
+   reproduced swap 2 GB, sysctl, sshd and ufw hardening; disabled
+   `systemd-resolved` and wrote the same static resolver config.
+4. Flipped the Cloudflare A records (`workaccountshq.com` and
+   `*.workaccountshq.com`) from `193.5.250.116` to `191.217.223.182`; TXT
+   records left untouched.
+5. Verified live: `:80` → HTTPS, browser lure, GSB scanner 302 decoy,
+   BitM lures (`signin`, `mch`, `ali`, `mail163`, `accounts`), dashboard 401/200,
+   session history and wildcard certificate; external ports 22/80/443/5000
+   reachable.
+6. Updated the local control-panel profile and pinned the new ECDSA host key.
+7. Decommissioned the old box: services disabled, Chrome killed, application
+   data/secrets and logs wiped, VPS powered off.
 
 ## Migration 2026-12-09 (from 194.35.226.193)
 
