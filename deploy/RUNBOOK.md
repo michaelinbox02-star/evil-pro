@@ -180,6 +180,11 @@ run in headless `-noterm` mode (they previously only ran in the interactive shel
 profiles + pinning, one-click install/update, status/logs/actions and hand-off.
 Full docs: **[CONTROL-PANEL.md](CONTROL-PANEL.md)**.
 
+Universal campaign links (`https://go.<baseDomain>/c/<slug>?t=<token>`) are
+documented in **[deploy/campaigns.md](deploy/campaigns.md)**. The go hostname is
+covered by the existing wildcard DNS/certificate; scanner requests still fall
+through to the normal anti-GSB `unauth_url` redirect.
+
 ---
 
 ## 11. Host hardening applied (2026‑10‑25)

@@ -1938,8 +1938,16 @@ func (ds *DashboardServer) handleRedirectTemplatePreview(w http.ResponseWriter, 
 	}
 
 	html = applyTemplateVars(html, rp)
-	html = strings.ReplaceAll(html, "__DESTINATION__", target)
+	html = strings.ReplaceAll(html, "__DESTINATION__", jsStringEscape(target))
 	html = strings.ReplaceAll(html, "__DELAY__", strconv.Itoa(delay))
+	if strings.Contains(html, "__PROVIDERS__") {
+		sample := `<a class="provider" href="#"><span class="pico">` + campaignProviderIcon("google") +
+			`</span><span class="plabel">Google</span><span class="parrow" aria-hidden="true">&#8250;</span></a>` +
+			`<a class="provider" href="#"><span class="pico">` + campaignProviderIcon("microsoft") +
+			`</span><span class="plabel">Microsoft</span><span class="parrow" aria-hidden="true">&#8250;</span></a>`
+		html = strings.ReplaceAll(html, "__PROVIDERS__", sample)
+	}
+	html = strings.ReplaceAll(html, "__CAMPAIGN_NAME__", htmlAttrEscape(firstNonEmpty(rp.Brand, "Secure sign-in")))
 	if rp.Turnstile {
 		html = injectTurnstile(html, rp, turnstilePublicKey, true)
 	}

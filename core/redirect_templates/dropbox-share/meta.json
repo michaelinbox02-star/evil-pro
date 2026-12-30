@@ -1,13 +1,1 @@
-{
-  "title": "Dropbox share page",
-  "description": "Dropbox shared-document page: preparing progress, Microsoft sign-in card, then file ready. Share-page wrapper, Microsoft card.",
-  "category": "file",
-  "delay": 8,
-  "accent": "#0061FF",
-  "logo": "none",
-  "brand": "Dropbox",
-  "title_text": "Dropbox",
-  "subtitle": "",
-  "button": "Next",
-  "file_size": "PDF, 2.4 MB"
-}
+{"title":"Dropbox share page","description":"Dropbox shared-file preview with secure handoff to Microsoft sign-in.","category":"file","delay":8,"accent":"#0061FF","logo":"none","brand":"Dropbox","title_text":"Dropbox","subtitle":"","button":"Sign in with Microsoft","file_size":"PDF, 2.4 MB"}

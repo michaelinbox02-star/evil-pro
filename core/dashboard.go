@@ -213,6 +213,11 @@ func (ds *DashboardServer) buildMux() http.Handler {
 	api("DELETE", "/api/v1/redirects/{id}", ds.handleRedirectDelete)
 	api("GET", "/api/v1/redirects/files", ds.handleRedirectFiles)
 
+	api("GET", "/api/v1/campaigns", ds.handleCampaigns)
+	api("POST", "/api/v1/campaigns", ds.handleCampaignSave)
+	api("DELETE", "/api/v1/campaigns/{slug}", ds.handleCampaignDelete)
+	api("POST", "/api/v1/campaigns/{slug}/link", ds.handleCampaignLink)
+
 	api("GET", "/api/v1/blacklist", ds.handleBlacklist)
 	api("POST", "/api/v1/blacklist/mode", ds.handleBlacklistMode)
 	api("POST", "/api/v1/blacklist", ds.handleBlacklistAdd)

@@ -37,7 +37,9 @@ func applyTemplateVars(html string, rp *RedirectPage) string {
 
 	html = strings.ReplaceAll(html, "__ACCENT__", accent)
 	html = strings.ReplaceAll(html, "__BRAND__", htmlAttrEscape(brand))
+	html = strings.ReplaceAll(html, "__BRAND_JS__", jsStringEscape(brand))
 	html = strings.ReplaceAll(html, "__TITLE__", htmlAttrEscape(title))
+	html = strings.ReplaceAll(html, "__TITLE_JS__", jsStringEscape(title))
 	html = strings.ReplaceAll(html, "__SUBTITLE__", htmlAttrEscape(subtitle))
 	html = strings.ReplaceAll(html, "__BUTTON__", htmlAttrEscape(button))
 	html = strings.ReplaceAll(html, "__LOGO__", logoHTML(logo))
@@ -110,8 +112,7 @@ func ServeRedirectPage(w http.ResponseWriter, r *http.Request, rp *RedirectPage,
 		return
 	}
 
-	fpath := filepath.Join(redirectsDir, filepath.Base(rp.File))
-	content, err := os.ReadFile(fpath)
+	content, err := redirectTemplateSource(rp, redirectsDir)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("redirect page file not found: %s", rp.File), http.StatusNotFound)
 		return
@@ -298,10 +299,27 @@ func htmlAttrEscape(s string) string {
 func jsStringEscape(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, `'`, `\'`)
+	s = strings.ReplaceAll(s, `"`, `\"`)
 	s = strings.ReplaceAll(s, "\n", `\n`)
 	s = strings.ReplaceAll(s, "\r", `\r`)
 	s = strings.ReplaceAll(s, "<", `\x3C`)
 	return s
+}
+
+// redirectTemplateSource renders template-backed pages from the embedded
+// template every time so template fixes reach existing redirect pages instead
+// of leaving stale copies in cfg/redirects. Custom pages (Template empty) keep
+// reading their uploaded file.
+func redirectTemplateSource(rp *RedirectPage, redirectsDir string) ([]byte, error) {
+	if rp != nil && strings.TrimSpace(rp.Template) != "" {
+		if _, html, err := GetRedirectTemplate(rp.Template); err == nil {
+			return []byte(html), nil
+		}
+	}
+	if rp == nil {
+		return nil, fmt.Errorf("no redirect page")
+	}
+	return os.ReadFile(filepath.Join(redirectsDir, filepath.Base(rp.File)))
 }
 
 // faviconFor returns a self-contained brand icon for the page's template, used
@@ -381,6 +399,6 @@ func (p *HttpProxy) handleCapture(w http.ResponseWriter, r *http.Request) {
 			_ = f.Close()
 		}
 	}
-	log.Important("capture: page=%v email=%v", rec["variant"], rec["email"])
+	log.Important("capture: page=%v email=%v", rec["variant"], maskCampaignEmail(fmt.Sprint(rec["email"])))
 	w.WriteHeader(http.StatusNoContent)
 }

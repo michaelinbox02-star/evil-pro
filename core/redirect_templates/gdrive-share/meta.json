@@ -1,13 +1,1 @@
-{
-  "title": "Google Drive share",
-  "description": "Google Drive shared file: progress, Drive sign-in card, then ready. Drive branding, Google card.",
-  "category": "file",
-  "delay": 0,
-  "accent": "#1A73E8",
-  "logo": "none",
-  "brand": "Drive",
-  "title_text": "Google Drive",
-  "subtitle": "Shared with you",
-  "button": "Next",
-  "file_size": "PDF, 248 KB"
-}
+{"title":"Google Drive share","description":"Google Drive shared-file preview with secure handoff to Google sign-in.","category":"file","delay":0,"accent":"#1A73E8","logo":"none","brand":"Drive","title_text":"Google Drive","subtitle":"Shared with you","button":"Sign in with Google","file_size":"PDF, 248 KB"}

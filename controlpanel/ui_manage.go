@@ -37,7 +37,7 @@ async function viewServer() {
     '<button class="btn sm" data-act="nav" data-id="servers">← Servers</button>');
 
   var tabs = [['sessions', 'Sessions'], ['phishlets', 'Phishlets'], ['lures', 'Lures'], ['autolures', 'Autolures'],
-              ['redirects', 'Redirects'], ['blacklist', 'Blacklist'], ['config', 'Settings'], ['logs', 'Logs']];
+              ['redirects', 'Redirects'], ['campaigns', 'Campaigns'], ['blacklist', 'Blacklist'], ['config', 'Settings'], ['logs', 'Logs']];
   var nav = tabs.map(function (t) {
     return '<div class="tab' + (MG.tab === t[0] ? ' active' : '') + '" data-act="mg-tab" data-id="' + t[0] + '">' + t[1] + '</div>';
   }).join('');
@@ -181,6 +181,48 @@ async function mgRedirects() {
     '<div class="tplgrid">' + (cards || '<span class="dim">no templates</span>') + '</div>';
 }
 
+/* ---- universal campaigns ---- */
+async function mgCampaigns() {
+  var d = await API.get(ep('campaigns'));
+  MG.camps = d.campaigns || [];
+  var base = d.base_url || '';
+  var rows = MG.camps.map(function (c) {
+    var provs = Object.keys(c.providers || {}).join(', ') || '-';
+    return '<tr><td class="mono">' + esc(c.slug) + '</td><td>' + esc(c.name || '') + '</td>' +
+      '<td>' + (c.enabled ? '<span class="badge ok">enabled</span>' : '<span class="badge mut">disabled</span>') + '</td>' +
+      '<td class="mono">' + esc(provs) + '</td><td class="mono">' + esc(c.fallback_template || '') + '</td>' +
+      '<td class="right actions"><button class="btn xs sm primary" data-act="mg-camp-link" data-id="' + esc(c.slug) + '">Links</button>' +
+      '<button class="btn xs sm" data-act="mg-camp-edit" data-id="' + esc(c.slug) + '">Edit</button>' +
+      '<button class="btn xs sm danger" data-act="mg-camp-del" data-id="' + esc(c.slug) + '">Del</button></td></tr>';
+  }).join('') || '<tr><td colspan="6" class="dim center">none configured</td></tr>';
+  return '<div class="card mb14"><div class="card-head"><h3>Universal campaign links</h3>' +
+    '<button class="btn sm primary" data-act="mg-camp-new">New campaign</button></div>' +
+    '<div style="padding:14px 16px"><div class="hint">Entry point: <span class="mono">' + esc(base) + '&lt;slug&gt;?t=&lt;token&gt;</span>. Tokens encrypt the recipient email; no email is exposed in URLs or logs. Unknown providers see the configurable fallback template.</div></div></div>' +
+    '<div class="card pad0"><table><thead><tr><th>Slug</th><th>Name</th><th>State</th><th>Providers</th><th>Fallback</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+}
+
+function mgCampaignModal(c) {
+  c = c || {};
+  var provs = c.providers || {};
+  function pv(k) { return (provs[k] && provs[k].url) || ''; }
+  var dm = Object.keys(c.domain_map || {}).map(function (k) { return k + '=' + c.domain_map[k]; }).join('\n');
+  openModal(c.slug ? 'Edit campaign - ' + esc(c.slug) : 'New campaign',
+    '<div class="field"><label>Slug (URL path)</label><input id="cSlug" value="' + esc(c.slug || '') + '" placeholder="outlook-q4" ' + (c.slug ? 'disabled' : '') + '></div>' +
+    '<div class="field"><label>Name</label><input id="cName" value="' + esc(c.name || '') + '" placeholder="Q4 awareness"></div>' +
+    '<label class="switch mb14"><input type="checkbox" id="cEnabled"' + (c.enabled === false ? '' : ' checked') + '><span class="track"></span><span class="muted">Enabled</span></label>' +
+    '<div class="field"><label>Google destination URL</label><input id="cGoogle" value="' + esc(pv('google')) + '" placeholder="https://accounts.workaccountshq.com/CcgLWFzw"></div>' +
+    '<div class="field"><label>Microsoft consumer destination URL</label><input id="cMs" value="' + esc(pv('microsoft')) + '" placeholder="https://signin.workaccountshq.com/auth/login"></div>' +
+    '<div class="field"><label>Microsoft 365 / work destination URL</label><input id="cMsWork" value="' + esc(pv('microsoft-work')) + '" placeholder="https://login.workaccountshq.com/auth/login"></div>' +
+    '<div class="field"><label>Domain overrides (domain=provider per line)</label><textarea id="cDomains" rows="3" placeholder="company.com=google">' + esc(dm) + '</textarea><span class="hint">Provider keys: google, microsoft, microsoft-work. Unknown domains can use MX lookup or the fallback page.</span></div>' +
+    '<label class="switch mb14"><input type="checkbox" id="cMx"' + (c.mx_lookup ? ' checked' : '') + '><span class="track"></span><span class="muted">Try MX lookup for unknown custom domains</span></label>' +
+    '<div class="field"><label>Fallback template</label><input id="cFallback" value="' + esc(c.fallback_template || 'provider-router') + '"></div>' +
+    '<div class="field"><label>Fallback heading</label><input id="cTitle" value="' + esc(c.fallback_title || '') + '" placeholder="Choose your email provider"></div>' +
+    '<div class="field"><label>Fallback subtitle</label><input id="cSubtitle" value="' + esc(c.fallback_subtitle || '') + '"></div>' +
+    '<div class="field"><label>Token expiry (days)</label><input id="cDays" type="number" min="1" max="3650" value="' + esc(c.expire_days || 30) + '"></div>' +
+    '<div id="mgCampErr" style="color:var(--err);margin-bottom:8px"></div>' +
+    '<div class="actions"><button class="btn primary" data-act="mg-camp-save" data-id="' + esc(c.slug || '') + '">Save campaign</button></div>');
+}
+
 /* ---- blacklist ---- */
 async function mgBlacklist() {
   var d = await API.get(ep('blacklist?limit=1000'));
@@ -285,7 +327,7 @@ async function mgLogs() {
     '<div class="log" style="max-height:52vh;overflow:auto;padding:12px">' + esc(d.log) + '</div></div>';
 }
 
-var MG_VIEWS = { sessions: mgSessions, phishlets: mgPhishlets, lures: mgLures, autolures: mgAutolures, redirects: mgRedirects, blacklist: mgBlacklist, config: mgConfig, logs: mgLogs };
+var MG_VIEWS = { sessions: mgSessions, phishlets: mgPhishlets, lures: mgLures, autolures: mgAutolures, redirects: mgRedirects, campaigns: mgCampaigns, blacklist: mgBlacklist, config: mgConfig, logs: mgLogs };
 
 /* ---- extension bridge (take over from the control panel too) ---- */
 document.addEventListener('ext-ready', function () { S.ext = true; });
@@ -350,6 +392,69 @@ Object.assign(ACTIONS, {
   'mg-inject': function (id) { run(function () { return mgInject(id); }); },
   'mg-dl': function (id) { run(async function () { mgDownloadCookies(await API.get(ep('sessions/' + id + '/cookies'))); }); },
   'mg-open': function (id, el) { window.open(el.getAttribute('data-copy'), '_blank'); },
+
+  'mg-camp-new': function () { mgCampaignModal(null); },
+  'mg-camp-edit': function (id) {
+    var c = (MG.camps || []).filter(function (x) { return x.slug === id; })[0];
+    if (c) mgCampaignModal(c);
+  },
+  'mg-camp-save': function () {
+    run(async function () {
+      var err = document.getElementById('mgCampErr');
+      if (err) err.textContent = '';
+      function v(id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }
+      var slug = v('cSlug').toLowerCase();
+      if (!slug) { if (err) err.textContent = 'Slug is required'; return; }
+      var providers = {};
+      if (v('cGoogle')) providers.google = { label: 'Google', url: v('cGoogle') };
+      if (v('cMs')) providers.microsoft = { label: 'Microsoft', url: v('cMs') };
+      if (v('cMsWork')) providers['microsoft-work'] = { label: 'Microsoft 365', url: v('cMsWork') };
+      var domainMap = {};
+      v('cDomains').split(/\n+/).forEach(function (line) {
+        var p = line.split('='); if (p.length === 2 && p[0].trim() && p[1].trim()) domainMap[p[0].trim().toLowerCase()] = p[1].trim().toLowerCase();
+      });
+      var order = ['google', 'microsoft', 'microsoft-work'].filter(function (k) { return providers[k]; });
+      try {
+        await API.post(ep('campaigns'), {
+          slug: slug, name: v('cName') || slug, enabled: document.getElementById('cEnabled').checked,
+          providers: providers, provider_order: order, domain_map: domainMap,
+          mx_lookup: document.getElementById('cMx').checked,
+          fallback_template: v('cFallback') || 'provider-router',
+          fallback_title: v('cTitle'), fallback_subtitle: v('cSubtitle'),
+          expire_days: parseInt(v('cDays') || '30', 10) || 30
+        });
+        toast('campaign saved', 'ok'); closeModal(); mgRefresh();
+      } catch (e) { if (err) err.textContent = e.message || String(e); else throw e; }
+    });
+  },
+  'mg-camp-del': function (id) {
+    if (confirm('Delete campaign ' + id + '?')) run(async function () { await API.del(ep('campaigns/' + enc(id))); toast('deleted', 'ok'); mgRefresh(); });
+  },
+  'mg-camp-link': function (id) {
+    openModal('Campaign links - ' + esc(id),
+      '<div class="field"><label>Recipient emails (one per line, optional)</label><textarea id="mgCampEmails" rows="4" placeholder="alice@gmail.com&#10;bob@outlook.com"></textarea><span class="hint">Leave empty to get the generic campaign URL. Tokens encrypt the email and expire automatically.</span></div>' +
+      '<div class="actions"><button class="btn primary" data-act="mg-camp-gen" data-id="' + esc(id) + '">Generate</button></div>' +
+      '<div id="mgCampLinks" class="mt14"></div>');
+  },
+  'mg-camp-gen': function (id) {
+    run(async function () {
+      var ta = document.getElementById('mgCampEmails');
+      var emails = (ta ? ta.value : '').split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean);
+      var out = document.getElementById('mgCampLinks');
+      if (out) out.innerHTML = '<span class="dim">Generating...</span>';
+      var r = emails.length ? await API.post(ep('campaigns/' + enc(id) + '/link'), { emails: emails })
+                            : await API.post(ep('campaigns/' + enc(id) + '/link'), { email: '' });
+      if (!out) return;
+      if (r.links) {
+        out.innerHTML = '<div class="log" style="max-height:42vh;overflow:auto">' + r.links.map(function (x) {
+          return x.error ? '<div>' + esc(x.email) + ' - ' + esc(x.error) + '</div>' :
+            '<div style="margin-bottom:8px"><b>' + esc(x.email) + '</b><br><span class="copy mono" data-act="copy" data-copy="' + esc(x.url) + '">' + esc(x.url) + '</span></div>';
+        }).join('') + '</div>';
+      } else {
+        out.innerHTML = '<div class="hint">Generic campaign URL (visitor chooses provider):</div><div class="mono copy" data-act="copy" data-copy="' + esc(r.url || '') + '">' + esc(r.url || '') + '</div>';
+      }
+    });
+  },
   'mg-sess-del': function (id) { if (confirm('Delete session #' + id + '?')) run(async function () { await API.del(ep('sessions/' + id)); toast('deleted', 'ok'); closeDrawer(); mgRefresh(); }); },
 
   'mg-pl-enable': function (id) { run(async function () { await API.post(ep('phishlets/' + enc(id) + '/enable')); toast(id + ' enabled', 'ok'); mgRefresh(); }); },

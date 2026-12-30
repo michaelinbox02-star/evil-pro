@@ -1,19 +1,23 @@
 # Share-page redirect templates
 
-The `adobe-share` and `dropbox-share` templates present a file share, take a
-Microsoft sign-in, and hand over the file afterwards. They are ordinary redirect
-pages with three extra per-page fields.
+`adobe-share`, `adobe-google`, `dropbox-share`, `gdrive-share` and `file-signin`
+present a document/file preview and then hand off explicitly to the real provider
+sign-in lure. The share templates do not embed a provider login form; they show
+the progress/ready flow and redirect to the page's **target URL**, which should be
+the provider lure (for example `https://accounts.<baseDomain>/<lure-path>`).
 
 ## Fields
 
 | field | meaning |
 |---|---|
 | `file_name` | shown on the card and used as the saved name; empty by default |
-| `file_size` | shown under the name, defaults to `PDF, 2.4 MB` |
+| `file_size` | shown under the name (`PDF, 2.4 MB` style) |
 | `shared_by` | top-right, prefixed with "Shared by"; empty by default |
 | `download_url` | the file: either a link, or `/__file` after an upload |
 
-Set the page's **target URL** to the lure. The download is separate.
+The target URL is passed to the template's JavaScript with proper escaping and is
+validated in the browser (`http(s)://` or a same-origin path). Per-page overrides
+for filename/size/sharer win over template defaults.
 
 ## Uploading instead of linking
 
@@ -25,26 +29,27 @@ clearing the field deletes the stored file.
 
 The uploader is only offered on an existing page, so create the page first.
 
-## The ready flow
+## Flow
 
-1. The page runs the 4 s preparing state, then shows the sign-in card.
-2. On submit it posts the record to `/__capture` and navigates to the lure with
-   `?dl=<file>&back=<this page>`.
-3. The engine records both and, once the login is complete and the tokens are
-   written, redirects back to `back` with `?ready=1&f=<file>`.
-4. The page then shows **Download** on the card and `Ready to download` under it.
-   The button is a plain anchor with `download="<file_name>"`.
-5. If it is not clicked, the download fires once, 3 s later, as a fallback.
-
-Nothing downloads before the postback: the button only exists in the ready state,
-which is only reached via the `ready` parameter.
+1. The page runs the preparing/progress state (template `delay`), then reveals the
+   ready action (and the `/__file` download when configured).
+2. Clicking the primary button hands off to the target lure. The `file-signin`
+   template can carry an optional `?email=`/`?login_hint=` from the landing URL to
+   the target as `login_hint`.
+3. Share templates accept `?f=`/`?dl=` overrides for the download URL and pass
+   `dl`/`back` query parameters through to the target when present.
+4. Turnstile, when enabled, is injected in place of `__ts_slot__` and gates the
+   handoff via `window.__tsPending`/`window.__tsGo`.
+5. The upload endpoint `/__file` serves the stored file with
+   `Content-Disposition: attachment`.
 
 ## Paths
 
 `/favicon.ico` answers the brand icon, `/robots.txt` a plain robots file,
 `/__file` the upload. Every other path serves the page.
 
-## Pages are snapshots
+## Templates are rendered live
 
-The page file is a copy of the template taken when the page was created. Editing
-a template does not touch existing pages; re-push or re-create them.
+Redirect pages with a `template` field render from the embedded template on each
+request, so template fixes reach existing pages immediately. Custom HTML pages
+(`template` empty) keep using their uploaded file in `cfg/redirects/`.

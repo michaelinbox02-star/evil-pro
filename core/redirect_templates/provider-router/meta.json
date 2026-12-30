@@ -1,0 +1,13 @@
+{
+  "title": "Provider Selection",
+  "description": "Universal campaign fallback page: lets a visitor choose their email provider so the correct campaign experience is shown.",
+  "category": "campaign",
+  "delay": 30,
+  "accent": "#2563eb",
+  "logo": "mark",
+  "brand": "Account access",
+  "title_text": "Choose your email provider",
+  "subtitle": "Select the provider that manages your account to continue securely.",
+  "button": "Continue",
+  "messages": ["Select a provider to continue."]
+}

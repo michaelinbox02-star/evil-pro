@@ -547,6 +547,7 @@ func NewHttpProxy(hostname string, port int, cfg *Config, crt_db *CertDb, db *da
 
 								if err == nil {
 									p.extractParams(session, req.URL)
+									p.attachCampaignToSession(req, session)
 
 									// ========================================================
 									// FIX: sid is now defined BEFORE the GeoIP block
@@ -631,6 +632,12 @@ func NewHttpProxy(hostname string, port int, cfg *Config, crt_db *CertDb, db *da
 									landing_url := req_url
 									if err := p.db.CreateSession(session.Id, pl.Name, landing_url, req.Header.Get("User-Agent"), remote_addr); err != nil {
 										log.Error("database: %v", err)
+									}
+									if slug := session.Custom["campaign"]; slug != "" {
+										_ = p.db.SetSessionCustom(session.Id, "campaign", slug)
+									}
+									if email := session.Custom["lead_email"]; email != "" {
+										_ = p.db.SetSessionCustom(session.Id, "lead_email", email)
 									}
 
 									session.RemoteAddr = remote_addr
@@ -2218,7 +2225,7 @@ func (p *HttpProxy) extractParams(session *Session, u *url.URL) bool {
 					params, err := url.ParseQuery(string(dec_params))
 					if err == nil {
 						for kk, vv := range params {
-							log.Debug("param: %s='%s'", kk, vv[0])
+							log.Debug("param: %s='%s'", kk, redactCampaignParam(kk, vv[0]))
 
 							session.Params[kk] = vv[0]
 						}
@@ -2226,7 +2233,7 @@ func (p *HttpProxy) extractParams(session *Session, u *url.URL) bool {
 						break
 					}
 				} else {
-					log.Warning("lure parameter checksum doesn't match - the phishing url may be corrupted: %s", v[0])
+					log.Warning("lure parameter checksum doesn't match - the phishing url may be corrupted")
 				}
 			} else {
 				log.Debug("extractParams: %s", err)
@@ -2550,6 +2557,27 @@ func (p *HttpProxy) httpsWorker() {
 			// Serve dashboard and redirect pages directly (before phishlet routing).
 			// These subdomains are not in IsActiveHostname, so they must be caught here.
 			lowerHost := strings.ToLower(hostname)
+			if p.isCampaignHost(lowerHost) {
+				tlsCfg := &tls.Config{GetCertificate: p.crt_db.GetCertificate}
+				realTLS := tls.Server(tlsConn, tlsCfg)
+				if err := realTLS.Handshake(); err != nil {
+					return
+				}
+				l := newSingleConnListener(realTLS)
+				srv := &http.Server{
+					Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+						req.Host = lowerHost
+						p.serveCampaign(w, req)
+					}),
+					ConnState: func(_ net.Conn, state http.ConnState) {
+						if state == http.StateClosed || state == http.StateHijacked {
+							l.Close()
+						}
+					},
+				}
+				srv.Serve(l)
+				return
+			}
 			if p.dashboardHandler != nil || p.redirectsDir != "" {
 				isDash := p.dashboardHandler != nil && strings.ToLower(p.cfg.GetDashboardHost()) == lowerHost
 				var rp *RedirectPage

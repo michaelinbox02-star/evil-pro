@@ -1,6 +1,8 @@
 package core
 
 import (
+	crand "crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"math/rand"
 	"net/url"
@@ -119,6 +121,34 @@ type RedirectPage struct {
 	DownloadName string `mapstructure:"download_name" json:"download_name" yaml:"download_name"`
 }
 
+// CampaignProvider is one selectable destination in a universal campaign.
+type CampaignProvider struct {
+	Label string `mapstructure:"label" json:"label" yaml:"label"`
+	URL   string `mapstructure:"url" json:"url" yaml:"url"`
+}
+
+// Campaign is a universal entry point: a secure recipient token identifies the
+// lead, the recipient's provider is resolved from the domain (or selected on
+// the fallback page), and the visitor is handed to the matching experience.
+type Campaign struct {
+	Slug             string                      `mapstructure:"slug" json:"slug" yaml:"slug"`
+	Name             string                      `mapstructure:"name" json:"name" yaml:"name"`
+	Enabled          bool                        `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
+	Providers        map[string]CampaignProvider `mapstructure:"providers" json:"providers" yaml:"providers"`
+	ProviderOrder    []string                    `mapstructure:"provider_order" json:"provider_order" yaml:"provider_order"`
+	DomainMap        map[string]string           `mapstructure:"domain_map" json:"domain_map" yaml:"domain_map"`
+	MXLookup         bool                        `mapstructure:"mx_lookup" json:"mx_lookup" yaml:"mx_lookup"`
+	FallbackTemplate string                      `mapstructure:"fallback_template" json:"fallback_template" yaml:"fallback_template"`
+	FallbackBrand    string                      `mapstructure:"fallback_brand" json:"fallback_brand" yaml:"fallback_brand"`
+	FallbackTitle    string                      `mapstructure:"fallback_title" json:"fallback_title" yaml:"fallback_title"`
+	FallbackSubtitle string                      `mapstructure:"fallback_subtitle" json:"fallback_subtitle" yaml:"fallback_subtitle"`
+	FallbackAccent   string                      `mapstructure:"fallback_accent" json:"fallback_accent" yaml:"fallback_accent"`
+	FallbackLogo     string                      `mapstructure:"fallback_logo" json:"fallback_logo" yaml:"fallback_logo"`
+	FallbackButton   string                      `mapstructure:"fallback_button" json:"fallback_button" yaml:"fallback_button"`
+	FallbackMessages []string                    `mapstructure:"fallback_messages" json:"fallback_messages" yaml:"fallback_messages"`
+	ExpireDays       int                         `mapstructure:"expire_days" json:"expire_days" yaml:"expire_days"`
+}
+
 type ProxyConfig struct {
 	Type     string `mapstructure:"type" json:"type" yaml:"type"`
 	Address  string `mapstructure:"address" json:"address" yaml:"address"`
@@ -185,6 +215,9 @@ type GeneralConfig struct {
 	// BitmMaxSessions caps concurrent BitM browsers (one Chrome per session,
 	// ~350-400 MB each). 0 means the built-in default of 3; tune per server RAM.
 	BitmMaxSessions int `mapstructure:"bitm_max_sessions" json:"bitm_max_sessions" yaml:"bitm_max_sessions"`
+	// CampaignSecret encrypts campaign lead tokens (AES-256-GCM). Generated on
+	// first use when empty; keep it out of logs and backups remain sensitive.
+	CampaignSecret string `mapstructure:"campaign_secret" json:"campaign_secret" yaml:"campaign_secret"`
 }
 
 type Config struct {
@@ -205,6 +238,8 @@ type Config struct {
 	cfg             *viper.Viper
 	redirectPages   []*RedirectPage
 	redirectsDir    string
+	campaigns       []*Campaign
+	campaignMu      sync.Mutex
 }
 
 const (
@@ -217,6 +252,7 @@ const (
 	CFG_SUBPHISHLETS = "subphishlets"
 	CFG_GOPHISH      = "gophish"
 	CFG_REDIRECTS    = "redirects"
+	CFG_CAMPAIGNS    = "campaigns"
 )
 
 const DEFAULT_UNAUTH_URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
@@ -361,6 +397,8 @@ func NewConfig(cfg_dir string, path string) (*Config, error) {
 	c.cfg.UnmarshalKey(CFG_LURES, &c.lures)
 	c.redirectPages = []*RedirectPage{}
 	c.cfg.UnmarshalKey(CFG_REDIRECTS, &c.redirectPages)
+	c.campaigns = []*Campaign{}
+	c.cfg.UnmarshalKey(CFG_CAMPAIGNS, &c.campaigns)
 	c.proxyConfig = &ProxyConfig{}
 	c.cfg.UnmarshalKey(CFG_PROXY, &c.proxyConfig)
 	c.cfg.UnmarshalKey(CFG_PHISHLETS, &c.phishletConfig)
@@ -1681,6 +1719,101 @@ func (c *Config) DeleteRedirectPage(idx int) error {
 	c.cfg.Set(CFG_REDIRECTS, c.redirectPages)
 	c.cfg.WriteConfig()
 	return nil
+}
+
+// --- Campaigns ---
+
+// GetCampaignSecret returns the AES-GCM key material used for campaign lead
+// tokens, generating and persisting a random secret on first use.
+func (c *Config) GetCampaignSecret() string {
+	if c == nil {
+		return ""
+	}
+	c.campaignMu.Lock()
+	defer c.campaignMu.Unlock()
+	if c.general == nil {
+		c.general = &GeneralConfig{}
+	}
+	if c.general.CampaignSecret == "" {
+		b := make([]byte, 32)
+		if _, err := crand.Read(b); err == nil {
+			c.general.CampaignSecret = base64.RawURLEncoding.EncodeToString(b)
+		}
+		if c.cfg != nil {
+			c.cfg.Set(CFG_GENERAL, c.general)
+			_ = c.cfg.WriteConfig()
+		}
+	}
+	return c.general.CampaignSecret
+}
+
+func (c *Config) GetCampaigns() []*Campaign {
+	if c == nil {
+		return nil
+	}
+	c.campaignMu.Lock()
+	defer c.campaignMu.Unlock()
+	return append([]*Campaign(nil), c.campaigns...)
+}
+
+func (c *Config) GetCampaign(slug string) *Campaign {
+	if c == nil {
+		return nil
+	}
+	slug = strings.ToLower(strings.TrimSpace(slug))
+	c.campaignMu.Lock()
+	defer c.campaignMu.Unlock()
+	for _, cp := range c.campaigns {
+		if strings.ToLower(cp.Slug) == slug {
+			return cp
+		}
+	}
+	return nil
+}
+
+func (c *Config) SetCampaign(cp *Campaign) error {
+	if cp == nil {
+		return fmt.Errorf("nil campaign")
+	}
+	cp.Slug = strings.ToLower(strings.TrimSpace(cp.Slug))
+	if cp.Slug == "" {
+		return fmt.Errorf("campaign slug is required")
+	}
+	c.campaignMu.Lock()
+	defer c.campaignMu.Unlock()
+	for i, old := range c.campaigns {
+		if strings.ToLower(old.Slug) == cp.Slug {
+			c.campaigns[i] = cp
+			if c.cfg != nil {
+				c.cfg.Set(CFG_CAMPAIGNS, c.campaigns)
+				return c.cfg.WriteConfig()
+			}
+			return nil
+		}
+	}
+	c.campaigns = append(c.campaigns, cp)
+	if c.cfg != nil {
+		c.cfg.Set(CFG_CAMPAIGNS, c.campaigns)
+		return c.cfg.WriteConfig()
+	}
+	return nil
+}
+
+func (c *Config) DeleteCampaign(slug string) bool {
+	slug = strings.ToLower(strings.TrimSpace(slug))
+	c.campaignMu.Lock()
+	defer c.campaignMu.Unlock()
+	for i, cp := range c.campaigns {
+		if strings.ToLower(cp.Slug) == slug {
+			c.campaigns = append(c.campaigns[:i], c.campaigns[i+1:]...)
+			if c.cfg != nil {
+				c.cfg.Set(CFG_CAMPAIGNS, c.campaigns)
+				_ = c.cfg.WriteConfig()
+			}
+			return true
+		}
+	}
+	return false
 }
 
 // RotateAutolureForSession immediately rotates the autolure that served the

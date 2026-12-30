@@ -125,6 +125,13 @@ const bitmShellHTML = `<!doctype html>
   if (takeoverVisit && qtok) {
     token = qtok;
     sameVisit = true;
+    // Keep the bearer token out of the address bar/history; sessionStorage
+    // already carries it across reloads and reconnects.
+    try {
+      var tu = new URL(location.href);
+      tu.searchParams.delete("t");
+      history.replaceState(history.state, "", tu.pathname + (tu.search || "") + tu.hash);
+    } catch (e) {}
   } else if (!sameVisit) {
     try { sessionStorage.removeItem(tokenKey); sessionStorage.removeItem(reloadKey); } catch (e) {}
   } else {

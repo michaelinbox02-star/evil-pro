@@ -95,6 +95,33 @@ func TestApplyTemplateVars(t *testing.T) {
 	}
 }
 
+func TestJsStringEscapeQuotes(t *testing.T) {
+	got := jsStringEscape(`a"b'c\d`)
+	if got != `a\"b\'c\\d` {
+		t.Fatalf("jsStringEscape = %q", got)
+	}
+}
+
+func TestEmbeddedTemplateOverridesStaleCopy(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "stale.html"), []byte("stale copy"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	rp := &RedirectPage{Template: "adobe-share", File: "stale.html"}
+	src, err := redirectTemplateSource(rp, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(src) == "stale copy" || !strings.Contains(string(src), "Adobe Document Cloud") {
+		t.Error("template-backed page should render the embedded template, not a stale copied file")
+	}
+	custom := &RedirectPage{File: "stale.html"}
+	src, err = redirectTemplateSource(custom, dir)
+	if err != nil || string(src) != "stale copy" {
+		t.Errorf("custom page should still use its file: %q err=%v", string(src), err)
+	}
+}
+
 func TestApplyTemplateVarsFallsBackToTemplate(t *testing.T) {
 	_, html, err := GetRedirectTemplate("clean-redirect")
 	if err != nil {
@@ -110,8 +137,9 @@ func TestApplyTemplateVarsFallsBackToTemplate(t *testing.T) {
 	}
 }
 
-// the two-step file/sign-in page must resolve every placeholder and keep the
-// login_hint hand-off intact.
+// the two-step file/sign-in page must resolve every placeholder, keep the
+// Turnstile slot, hand off to the real target and forward an optional login_hint
+// without embedding a fake provider login form.
 func TestFileSigninTemplate(t *testing.T) {
 	meta, html, err := GetRedirectTemplate("file-signin")
 	if err != nil {
@@ -121,7 +149,7 @@ func TestFileSigninTemplate(t *testing.T) {
 		t.Error("file-signin must expose a Turnstile slot")
 	}
 	out := applyTemplateVars(html, &RedirectPage{Template: "file-signin", Brand: "Acme"})
-	out = strings.ReplaceAll(out, "__DESTINATION__", "https://login.example.com/auth/login")
+	out = strings.ReplaceAll(out, "__DESTINATION__", jsStringEscape("https://login.example.com/auth/login"))
 	out = strings.ReplaceAll(out, "__DELAY__", "4")
 	for _, ph := range []string{"__TITLE__", "__SUBTITLE__", "__BRAND__", "__BUTTON__", "__ACCENT__", "__LOGO__", "__MSGS__", "__DESTINATION__", "__DELAY__"} {
 		if strings.Contains(out, ph) {
@@ -139,10 +167,13 @@ func TestFileSigninTemplate(t *testing.T) {
 	if !strings.Contains(gated, "cf-turnstile") || !strings.Contains(gated, "SITEKEY") {
 		t.Error("turnstile widget not injected")
 	}
-	for _, want := range []string{"login_hint", "__tsPending", "__tsGo", "ms-input", "is-light"} {
+	for _, want := range []string{"login_hint", "__tsPending", "__tsGo", `id="signinBtn"`, "https://login.example.com/auth/login", "is-light"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("file-signin missing %q", want)
 		}
+	}
+	if strings.Contains(out, `id="email"`) || strings.Contains(out, `type="password"`) || strings.Contains(out, "/__capture") {
+		t.Error("file-signin must not embed a fake provider login form")
 	}
 	if !strings.Contains(out, meta.TitleText+"</h1>") {
 		t.Errorf("step-1 heading should come from the template default")
@@ -338,10 +369,10 @@ func TestSanitizeFileName(t *testing.T) {
 	}
 }
 
-// Both file-share wrappers must keep the exact copy, resolve every placeholder
-// and post to the capture sink.
+// Share wrappers must resolve every placeholder, validate the file URL and
+// hand off to the actual provider sign-in page (target lure).
 func TestShareTemplates(t *testing.T) {
-	for _, slug := range []string{"adobe-share", "dropbox-share"} {
+	for _, slug := range []string{"adobe-share", "adobe-google", "dropbox-share", "gdrive-share"} {
 		meta, html, err := GetRedirectTemplate(slug)
 		if err != nil {
 			t.Fatal(err)
@@ -350,23 +381,23 @@ func TestShareTemplates(t *testing.T) {
 			t.Errorf("%s: incomplete meta %+v", slug, meta)
 		}
 		out := applyTemplateVars(html, &RedirectPage{Template: slug})
-		out = strings.ReplaceAll(out, "__DESTINATION__", "https://example.test/a.pdf")
-		for _, ph := range []string{"__FILENAME__", "__FILESIZE__", "__SHAREDBY__", "__DESTINATION__", "__TITLE__"} {
+		out = strings.ReplaceAll(out, "__DESTINATION__", jsStringEscape("https://example.test/auth/login"))
+		out = strings.ReplaceAll(out, "__DELAY__", "4")
+		for _, ph := range []string{"__FILENAME__", "__FILESIZE__", "__SHAREDBY__", "__DESTINATION__", "__TITLE__", "__TITLE_JS__", "__BUTTON__", "__DOWNLOAD__", "__DELAY__"} {
 			if strings.Contains(out, ph) {
 				t.Errorf("%s: placeholder %s left unreplaced", slug, ph)
 			}
 		}
 		for _, want := range []string{
-			"Preparing your file", "Please keep this page open while the document is prepared for viewing.",
-			"Sign in to continue", "Microsoft sign-in required to continue.",
-			"File ready", "It opens right after you sign in.",
-			"PDF, 2.4 MB",
-			"Encrypted transfer", "Secure file delivery", "/__capture",
-			`id="email"`, "URLSearchParams",
+			"URLSearchParams", "safeUrl", `id="signinBtn"`, `id="readyActions"`,
+			`id="__ts_slot__"`, "https://example.test/auth/login", meta.FileSize,
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: missing %q", slug, want)
 			}
+		}
+		if strings.Contains(out, "/__capture") || strings.Contains(out, `id="email"`) {
+			t.Errorf("%s: share page must not embed a fake provider login form", slug)
 		}
 		// file name and sharer stay blank until set
 		if strings.Contains(out, "ICI-Brief-RateSheet-2026.pdf") || strings.Contains(out, "Shared by") {
