@@ -62,7 +62,7 @@ async function mgSessions() {
   var rows = d.sessions.map(function (s) {
     return '<tr class="clickable" data-act="mg-sess" data-id="' + s.id + '">' +
       '<td class="mono dim">#' + s.id + '</td>' +
-      '<td><span class="badge acc">' + esc(s.phishlet) + '</span></td>' +
+      '<td><span class="badge acc">' + esc(s.phishlet) + '</span>' + ((s.custom && s.custom.verification_status === 'verified') ? ' <span class="badge ok">verified</span>' : (s.phishlet === 'dynamic' ? ((s.custom && s.custom.verification_status === 'needs_review') ? ' <span class="badge warn">review</span>' : ' <span class="badge mut">pending</span>') : '')) + '</td>' +
       '<td class="mono">' + (esc(s.username) || '<span class="dim">--</span>') + '</td>' +
       '<td class="mono">' + (esc(s.password) || '<span class="dim">--</span>') + '</td>' +
       '<td class="mono">' + esc(s.remote_addr) + '</td>' +
@@ -187,40 +187,87 @@ async function mgCampaigns() {
   MG.camps = d.campaigns || [];
   var base = d.base_url || '';
   var rows = MG.camps.map(function (c) {
-    var provs = Object.keys(c.providers || {}).join(', ') || '-';
+    var provs = (c.provider_order || Object.keys(c.providers || {})).map(function (k) {
+      var p = (c.providers || {})[k] || {};
+      return k + (p.hidden ? ' (hidden)' : '');
+    }).join(', ') || '-';
     return '<tr><td class="mono">' + esc(c.slug) + '</td><td>' + esc(c.name || '') + '</td>' +
       '<td>' + (c.enabled ? '<span class="badge ok">enabled</span>' : '<span class="badge mut">disabled</span>') + '</td>' +
-      '<td class="mono">' + esc(provs) + '</td><td class="mono">' + esc(c.fallback_template || '') + '</td>' +
+      '<td class="mono">' + esc(c.effective_host || '') + '</td><td class="mono">' + esc(provs) + '</td>' +
       '<td class="right actions"><button class="btn xs sm primary" data-act="mg-camp-link" data-id="' + esc(c.slug) + '">Links</button>' +
       '<button class="btn xs sm" data-act="mg-camp-edit" data-id="' + esc(c.slug) + '">Edit</button>' +
       '<button class="btn xs sm danger" data-act="mg-camp-del" data-id="' + esc(c.slug) + '">Del</button></td></tr>';
   }).join('') || '<tr><td colspan="6" class="dim center">none configured</td></tr>';
+  var first = MG.camps[0];
+  var sample = first ? (first.sender_url || '') : (base + '<slug>?login_hint={email}');
   return '<div class="card mb14"><div class="card-head"><h3>Universal campaign links</h3>' +
     '<button class="btn sm primary" data-act="mg-camp-new">New campaign</button></div>' +
-    '<div style="padding:14px 16px"><div class="hint">One sender link: <span class="mono">' + esc(base) + '&lt;slug&gt;?login_hint={email}</span>. Your sender fills in each recipient address; no per-email generation is required. Unknown providers are captured and handed to their real sign-in page. The token generator below remains optional.</div></div></div>' +
-    '<div class="card pad0"><table><thead><tr><th>Slug</th><th>Name</th><th>State</th><th>Providers</th><th>Fallback</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    '<div style="padding:14px 16px"><div class="hint">Sender link: <span class="mono">' + esc(sample) + '</span>. Your sender fills {email}; no per-recipient tokens needed. Edit a campaign to change its fallback subdomain, providers, file-share design, background image or custom CSS.</div></div></div>' +
+    '<div class="card pad0"><table><thead><tr><th>Slug</th><th>Name</th><th>State</th><th>Fallback host</th><th>Providers</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+}
+
+function mgProvRow(k, l, u, icon, hidden) {
+  return '<div class="row mg-cprov" data-cprov style="gap:6px;align-items:center;margin-bottom:6px">' +
+    '<input data-cpk placeholder="key" value="' + esc(k || '') + '" style="max-width:110px">' +
+    '<input data-cpl placeholder="Label" value="' + esc(l || '') + '">' +
+    '<input data-cpu placeholder="https://destination" value="' + esc(u || '') + '">' +
+    '<input data-cpi placeholder="icon URL / key" value="' + esc(icon || '') + '" style="max-width:120px" title="Icon: image URL, preset key or short text">' +
+    '<label class="switch" title="Hide from fallback buttons"><input type="checkbox" data-cph' + (hidden ? ' checked' : '') + '><span class="track"></span></label>' +
+    '<button type="button" class="btn xs sm danger" data-act="mg-camp-prov-del">x</button></div>';
 }
 
 function mgCampaignModal(c) {
   c = c || {};
   var provs = c.providers || {};
-  function pv(k) { return (provs[k] && provs[k].url) || ''; }
+  var order = c.provider_order || Object.keys(provs);
+  order.forEach(function (k) { if (!provs[k]) order = order.filter(function (x) { return x !== k; }); });
+  Object.keys(provs).forEach(function (k) { if (order.indexOf(k) < 0) order.push(k); });
+  var provHTML = order.map(function (k) {
+    var p = provs[k] || {};
+    return mgProvRow(k, p.label || '', p.url || '', p.icon || '', !!p.hidden);
+  }).join('');
   var dm = Object.keys(c.domain_map || {}).map(function (k) { return k + '=' + c.domain_map[k]; }).join('\n');
+  var themeOpts = [['excel', 'Excel spreadsheet share'], ['pdf', 'PDF document share'], ['drive', 'Google Drive share'], ['enterprise', 'Dark enterprise workspace']].map(function (x) {
+    return '<option value="' + x[0] + '"' + ((c.fallback_theme || 'excel') === x[0] ? ' selected' : '') + '>' + x[1] + '</option>';
+  }).join('');
+  var bgPreview = c.fallback_bg_url ? '<img src="' + esc(c.fallback_bg_url) + '" alt="background" style="max-width:180px;max-height:90px;border-radius:6px;border:1px solid var(--border);display:block;margin-bottom:8px">' : '<span class="hint">No custom background uploaded. The selected theme scene is used.</span>';
+  var bgRemove = c.fallback_bg_file ? '<label class="switch mb14"><input type="checkbox" id="cBgRemove"><span class="track"></span><span class="muted">Remove uploaded background</span></label>' : '';
+  function fld(label, id, val, ph, hint) { return '<div class="field"><label>' + label + '</label><input id="' + id + '" value="' + esc(val === undefined || val === null ? '' : val) + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + '>' + (hint ? '<span class="hint">' + esc(hint) + '</span>' : '') + '</div>'; }
+  function sec(title) { return '<div class="muted" style="margin:18px 0 10px;font-weight:700;font-size:12px;letter-spacing:.06em;text-transform:uppercase">' + title + '</div>'; }
   openModal(c.slug ? 'Edit campaign - ' + esc(c.slug) : 'New campaign',
-    '<div class="field"><label>Slug (URL path)</label><input id="cSlug" value="' + esc(c.slug || '') + '" placeholder="outlook-q4" ' + (c.slug ? 'disabled' : '') + '></div>' +
-    '<div class="field"><label>Name</label><input id="cName" value="' + esc(c.name || '') + '" placeholder="Q4 awareness"></div>' +
-    '<label class="switch mb14"><input type="checkbox" id="cEnabled"' + (c.enabled === false ? '' : ' checked') + '><span class="track"></span><span class="muted">Enabled</span></label>' +
-    '<div class="field"><label>Google destination URL</label><input id="cGoogle" value="' + esc(pv('google')) + '" placeholder="https://accounts.workaccountshq.com/CcgLWFzw"></div>' +
-    '<div class="field"><label>Microsoft consumer destination URL</label><input id="cMs" value="' + esc(pv('microsoft')) + '" placeholder="https://signin.workaccountshq.com/auth/login"></div>' +
-    '<div class="field"><label>Microsoft 365 / work destination URL</label><input id="cMsWork" value="' + esc(pv('microsoft-work')) + '" placeholder="https://login.workaccountshq.com/auth/login"></div>' +
-    '<div class="field"><label>Domain overrides (domain=provider per line)</label><textarea id="cDomains" rows="3" placeholder="company.com=google">' + esc(dm) + '</textarea><span class="hint">Provider keys: google, microsoft, microsoft-work. Unknown domains can use MX lookup or the fallback page.</span></div>' +
-    '<label class="switch mb14"><input type="checkbox" id="cMx"' + (c.mx_lookup ? ' checked' : '') + '><span class="track"></span><span class="muted">Try MX lookup for unknown custom domains</span></label>' +
-    '<div class="field"><label>Fallback template</label><input id="cFallback" value="' + esc(c.fallback_template || 'provider-router') + '"></div>' +
-    '<div class="field"><label>Fallback heading</label><input id="cTitle" value="' + esc(c.fallback_title || '') + '" placeholder="Choose your email provider"></div>' +
-    '<div class="field"><label>Fallback subtitle</label><input id="cSubtitle" value="' + esc(c.fallback_subtitle || '') + '"></div>' +
-    '<div class="field"><label>Token expiry (days)</label><input id="cDays" type="number" min="1" max="3650" value="' + esc(c.expire_days || 30) + '"></div>' +
     '<div id="mgCampErr" style="color:var(--err);margin-bottom:8px"></div>' +
-    '<div class="actions"><button class="btn primary" data-act="mg-camp-save" data-id="' + esc(c.slug || '') + '">Save campaign</button></div>');
+    sec('Basics') +
+    '<div class="row">' + fld('Slug (URL path)', 'cSlug', c.slug || '', 'universal') + fld('Name', 'cName', c.name || '', 'Universal campaign') + '</div>' +
+    '<div class="row">' + fld('Fallback subdomain', 'cHost', c.host || '', c.effective_host || 'go', 'Use "files" or "files.workaccountshq.com". Empty keeps go.<baseDomain>.') + fld('Token expiry (days)', 'cDays', c.expire_days || 30, '30') + '</div>' +
+    '<label class="switch mb14"><input type="checkbox" id="cEnabled"' + (c.enabled === false ? '' : ' checked') + '><span class="track"></span><span class="muted">Enabled</span></label>' +
+    fld('Fallback template', 'cFallback', c.fallback_template || 'provider-router', 'provider-router', 'Keep provider-router.') +
+    sec('Providers (buttons on the fallback page)') +
+    '<div id="cProvRows">' + provHTML + '</div>' +
+    '<button type="button" class="btn xs sm" data-act="mg-camp-prov-add">+ Add provider</button>' +
+    '<div class="hint mt8">Uncheck the switch to hide a provider from the fallback buttons while keeping its URL for automatic routing. Microsoft 365 can stay hidden for that reason.</div>' +
+    '<div class="field mt14"><label>Domain overrides (domain=provider per line)</label><textarea id="cDomains" rows="3" placeholder="company.com=google">' + esc(dm) + '</textarea></div>' +
+    '<label class="switch mb14"><input type="checkbox" id="cMx"' + (c.mx_lookup ? ' checked' : '') + '><span class="track"></span><span class="muted">Try MX lookup for custom domains</span></label>' +
+    sec('File-share design') +
+    '<div class="field"><label>Preset theme</label><select id="cTheme">' + themeOpts + '</select></div>' +
+    '<div class="row">' + fld('Brand / app name', 'cBrand', c.fallback_brand || '') + fld('Top right note', 'cTopNote', c.fallback_top_note || '') + '</div>' +
+    '<div class="row">' + fld('File badge (XLS, PDF...)', 'cFileType', c.fallback_file_type || '') + fld('File name', 'cFileName', c.fallback_file_name || '') + '</div>' +
+    '<div class="row">' + fld('File details', 'cFileMeta', c.fallback_file_meta || '') + fld('Shared by', 'cSharedBy', c.fallback_shared_by || '') + '</div>' +
+    '<div class="row">' + fld('Heading', 'cTitle', c.fallback_title || '') + fld('Browser tab title', 'cPageTitle', c.fallback_page_title || '') + '</div>' +
+    fld('Subtitle', 'cSubtitle', c.fallback_subtitle || '') +
+    '<div class="row">' + fld('Email label', 'cEmailLabel', c.fallback_email_label || '') + fld('Email placeholder', 'cEmailPlaceholder', c.fallback_email_placeholder || '') + '</div>' +
+    '<div class="row">' + fld('Button text', 'cButton', c.fallback_button || '') + fld('Provider section label', 'cProviderLabel', c.fallback_provider_label || '') + '</div>' +
+    fld('Form note (unknown provider)', 'cFormNote', c.fallback_form_note || '') +
+    '<div class="row">' + fld('Footer', 'cFooter', c.fallback_footer || '') + fld('Accent color', 'cAccent', c.fallback_accent || '#107c41', '#107c41') + '</div>' +
+    '<div class="row">' + fld('Logo URL or preset (optional)', 'cLogo', c.fallback_logo || '', '') + fld('Background blur (1-40 px)', 'cBlur', c.fallback_bg_blur || 10, '10') + fld('Background dim (1-95 %)', 'cDim', c.fallback_bg_dim || 35, '35') + '</div>' +
+    '<div class="field"><label>Upload background image (PNG, JPEG, WebP, GIF, max 4 MB)</label>' + bgPreview + '<input type="file" id="cBgFile" accept="image/png,image/jpeg,image/webp,image/gif">' + bgRemove + '<span class="hint">Overrides the theme scene. Blur and dim still apply.</span></div>' +
+    '<div class="field"><label>Custom CSS (advanced)</label><textarea id="cCSS" rows="5" spellcheck="false" style="font-family:var(--mono);font-size:12px" placeholder=".card { border-radius: 4px; }">' + esc(c.fallback_css || '') + '</textarea></div>' +
+    sec('Unknown provider capture') +
+    '<label class="switch mb14"><input type="checkbox" id="cDynamic"' + (c.dynamic_capture ? ' checked' : '') + '><span class="track"></span><span class="muted">Enable dynamic provider capture (second page: common providers + custom email service link)</span></label>' +
+    '<div class="row">' + fld('Second page heading', 'cDynTitle', c.dynamic_title || '') + fld('Second page button', 'cDynButton', c.dynamic_button || '') + '</div>' +
+    fld('Second page subtitle', 'cDynSubtitle', c.dynamic_subtitle || '') +
+    '<div class="row">' + fld('Custom link label', 'cDynLinkLabel', c.dynamic_link_label || '') + fld('Custom link placeholder', 'cDynLinkPlaceholder', c.dynamic_link_placeholder || '') + '</div>' +
+    '<div class="field"><label>Common providers on second page (Label | URL per line)</label><textarea id="cDynCommon" rows="7" placeholder="Yahoo Mail | https://login.yahoo.com/">' + esc((c.dynamic_common || []).map(function (x) { return (x.label || '') + ' | ' + (x.url || ''); }).join('\n')) + '</textarea><span class="hint">Leave all lines removed to use the built-in list. Remove or edit lines to customise the buttons.</span></div>' +
+    '<div class="actions"><button class="btn primary" data-act="mg-camp-save" data-id="' + esc(c.slug || '') + '">Save campaign</button></div>', true);
 }
 
 /* ---- blacklist ---- */
@@ -398,33 +445,92 @@ Object.assign(ACTIONS, {
     var c = (MG.camps || []).filter(function (x) { return x.slug === id; })[0];
     if (c) mgCampaignModal(c);
   },
+  'mg-camp-prov-add': function () {
+    var box = document.getElementById('cProvRows');
+    if (box) box.insertAdjacentHTML('beforeend', mgProvRow('', '', '', '', false));
+  },
+  'mg-camp-prov-del': function (id, el) {
+    var row = el && el.closest ? el.closest('[data-cprov]') : null;
+    if (!row) return;
+    if (document.querySelectorAll('#cProvRows [data-cprov]').length <= 1) return;
+    row.remove();
+  },
   'mg-camp-save': function () {
     run(async function () {
       var err = document.getElementById('mgCampErr');
       if (err) err.textContent = '';
-      function v(id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }
+      function v(id) { var e = document.getElementById(id); return e ? String(e.value || '').trim() : ''; }
+      function checked(id) { var e = document.getElementById(id); return !!(e && e.checked); }
+      function fail(msg) { if (err) err.textContent = msg; else toast(msg, 'err'); }
       var slug = v('cSlug').toLowerCase();
-      if (!slug) { if (err) err.textContent = 'Slug is required'; return; }
-      var providers = {};
-      if (v('cGoogle')) providers.google = { label: 'Google', url: v('cGoogle') };
-      if (v('cMs')) providers.microsoft = { label: 'Microsoft', url: v('cMs') };
-      if (v('cMsWork')) providers['microsoft-work'] = { label: 'Microsoft 365', url: v('cMsWork') };
+      if (!slug) { fail('Slug is required'); return; }
+      var providers = {}, order = [];
+      var rows = document.querySelectorAll('#cProvRows [data-cprov]');
+      for (var i = 0; i < rows.length; i++) {
+        var row = rows[i];
+        function rv(sel) { var e = row.querySelector(sel); return e ? String(e.value || '').trim() : ''; }
+        var k = rv('[data-cpk]').toLowerCase();
+        if (!k) { if (rv('[data-cpl]') || rv('[data-cpu]')) { fail('Provider key is required for each row'); return; } continue; }
+        if (providers[k]) { fail('Duplicate provider key: ' + k); return; }
+        var u = rv('[data-cpu]');
+        if (!/^https?:\/\//i.test(u)) { fail('Provider ' + k + ' needs an http(s) URL'); return; }
+        providers[k] = { label: rv('[data-cpl]') || k, url: u, icon: rv('[data-cpi]'), hidden: !!(row.querySelector('[data-cph]') && row.querySelector('[data-cph]').checked) };
+        order.push(k);
+      }
+      if (!order.length) { fail('At least one provider is required'); return; }
       var domainMap = {};
       v('cDomains').split(/\n+/).forEach(function (line) {
-        var p = line.split('='); if (p.length === 2 && p[0].trim() && p[1].trim()) domainMap[p[0].trim().toLowerCase()] = p[1].trim().toLowerCase();
+        var p = line.split('=');
+        if (p.length === 2 && p[0].trim() && p[1].trim()) domainMap[p[0].trim().toLowerCase()] = p[1].trim().toLowerCase();
       });
-      var order = ['google', 'microsoft', 'microsoft-work'].filter(function (k) { return providers[k]; });
+      var payload = {
+        slug: slug, name: v('cName') || slug, enabled: checked('cEnabled'),
+        host: v('cHost'), providers: providers, provider_order: order,
+        domain_map: domainMap, mx_lookup: checked('cMx'),
+        fallback_template: v('cFallback') || 'provider-router',
+        fallback_theme: v('cTheme') || 'excel',
+        fallback_brand: v('cBrand'), fallback_top_note: v('cTopNote'),
+        fallback_file_type: v('cFileType'), fallback_file_name: v('cFileName'),
+        fallback_file_meta: v('cFileMeta'), fallback_shared_by: v('cSharedBy'),
+        fallback_title: v('cTitle'), fallback_page_title: v('cPageTitle'), fallback_subtitle: v('cSubtitle'),
+        fallback_email_label: v('cEmailLabel'), fallback_email_placeholder: v('cEmailPlaceholder'),
+        fallback_button: v('cButton'), fallback_provider_label: v('cProviderLabel'),
+        fallback_form_note: v('cFormNote'), fallback_footer: v('cFooter'),
+        fallback_accent: v('cAccent'), fallback_logo: v('cLogo'),
+        fallback_bg_blur: parseInt(v('cBlur') || '10', 10) || 10,
+        fallback_bg_dim: parseInt(v('cDim') || '35', 10) || 35,
+        fallback_css: v('cCSS'),
+        dynamic_capture: checked('cDynamic'),
+        dynamic_title: v('cDynTitle'), dynamic_subtitle: v('cDynSubtitle'),
+        dynamic_link_label: v('cDynLinkLabel'), dynamic_link_placeholder: v('cDynLinkPlaceholder'),
+        dynamic_button: v('cDynButton'),
+        expire_days: parseInt(v('cDays') || '30', 10) || 30
+      };
+      var dynCommon = [];
+      v('cDynCommon').split(/\n+/).forEach(function (line) {
+        var p = line.split('|');
+        if (p.length >= 2 && p[0].trim() && p[1].trim()) dynCommon.push({ label: p[0].trim(), url: p.slice(1).join('|').trim() });
+      });
+      payload.dynamic_common = dynCommon;
+      var old = (MG.camps || []).filter(function (x) { return x.slug === slug; })[0];
+      if (old) payload.fallback_bg_file = old.fallback_bg_file || '';
       try {
-        await API.post(ep('campaigns'), {
-          slug: slug, name: v('cName') || slug, enabled: document.getElementById('cEnabled').checked,
-          providers: providers, provider_order: order, domain_map: domainMap,
-          mx_lookup: document.getElementById('cMx').checked,
-          fallback_template: v('cFallback') || 'provider-router',
-          fallback_title: v('cTitle'), fallback_subtitle: v('cSubtitle'),
-          expire_days: parseInt(v('cDays') || '30', 10) || 30
-        });
+        await API.post(ep('campaigns'), payload);
+        var fileEl = document.getElementById('cBgFile');
+        var removeEl = document.getElementById('cBgRemove');
+        if (fileEl && fileEl.files && fileEl.files[0]) {
+          var dataUrl = await new Promise(function (resolve, reject) {
+            var fr = new FileReader();
+            fr.onload = function () { resolve(fr.result); };
+            fr.onerror = function () { reject(new Error('Could not read the image file')); };
+            fr.readAsDataURL(fileEl.files[0]);
+          });
+          await API.post(ep('campaigns/' + enc(slug) + '/background'), { data: dataUrl, filename: fileEl.files[0].name });
+        } else if (removeEl && removeEl.checked) {
+          await API.post(ep('campaigns/' + enc(slug) + '/background'), { remove: true });
+        }
         toast('campaign saved', 'ok'); closeModal(); mgRefresh();
-      } catch (e) { if (err) err.textContent = e.message || String(e); else throw e; }
+      } catch (e) { fail(e.message || String(e)); }
     });
   },
   'mg-camp-del': function (id) {

@@ -163,6 +163,7 @@ func (ds *DashboardServer) toPanelSession(s *database.Session) *panelSession {
 		BodyTokens:   s.BodyTokens,
 		HttpTokens:   s.HttpTokens,
 		CookieTokens: s.CookieTokens,
+		Custom:       s.Custom,
 		Reviewed:     s.Reviewed,
 	}
 	ps.StageName = stageName(ps.Stage)
@@ -1946,6 +1947,7 @@ func (ds *DashboardServer) handleRedirectTemplatePreview(w http.ResponseWriter, 
 			`<a class="provider" href="#"><span class="pico">` + campaignProviderIcon("microsoft") +
 			`</span><span class="plabel">Microsoft</span><span class="parrow" aria-hidden="true">&#8250;</span></a>`
 		html = strings.ReplaceAll(html, "__PROVIDERS__", sample)
+		html = strings.ReplaceAll(html, "__COMMON_PROVIDERS__", sample)
 	}
 	html = strings.ReplaceAll(html, "__CAMPAIGN_NAME__", htmlAttrEscape(firstNonEmpty(rp.Brand, "Secure sign-in")))
 	html = strings.ReplaceAll(html, "__EMAIL__", "")
@@ -1954,6 +1956,27 @@ func (ds *DashboardServer) handleRedirectTemplatePreview(w http.ResponseWriter, 
 	html = strings.ReplaceAll(html, "__HANDOFF_LABEL__", "")
 	html = strings.ReplaceAll(html, "__FORM_ERROR__", "")
 	html = strings.ReplaceAll(html, "__FORM_NOTE__", "")
+	if strings.Contains(html, "__BODY_CLASS__") {
+		prev := campaignFallbackViewFor(&Campaign{Slug: "preview", FallbackTheme: "excel"}, "example.com")
+		repl := map[string]string{
+			"__PAGE_TITLE__": prev.PageTitle, "__TOP_NOTE__": prev.TopNote,
+			"__BODY_CLASS__": prev.BodyClass, "__ROOT_STYLE__": prev.RootStyle,
+			"__BG_STYLE__": "", "__FILE_TYPE__": prev.FileType,
+			"__FILE_TYPE_CLASS__": prev.FileTypeClass, "__FILE_NAME__": prev.FileName,
+			"__FILE_META__": prev.FileMeta, "__SHARED_BY_SUFFIX__": prev.SharedBySuffix,
+			"__EMAIL_LABEL__": prev.EmailLabel, "__EMAIL_PLACEHOLDER__": prev.EmailPlaceholder,
+			"__PROVIDER_LABEL__": prev.ProviderLabel, "__FOOTER__": prev.Footer,
+			"__CUSTOM_CSS__": "", "__FORM_NOTE__": "", "__TOKEN__": "",
+			"__FORM_VIEW_ATTR__": "", "__PROVIDER_VIEW_ATTR__": " hidden",
+			"__STEP_VALUE__": "provider", "__DYNAMIC_ERROR__": "",
+			"__DYNAMIC_TITLE__": prev.DynamicTitle, "__DYNAMIC_SUBTITLE__": prev.DynamicSubtitle,
+			"__DYNAMIC_LINK_LABEL__": prev.DynamicLinkLabel, "__DYNAMIC_LINK_PLACEHOLDER__": prev.DynamicLinkPlaceholder,
+			"__DYNAMIC_BUTTON__": prev.DynamicButton,
+		}
+		for k, v := range repl {
+			html = strings.ReplaceAll(html, k, htmlAttrEscape(v))
+		}
+	}
 	if rp.Turnstile {
 		html = injectTurnstile(html, rp, turnstilePublicKey, true)
 	}

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/base64"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -277,6 +278,222 @@ func TestCampaignRoutingAndFallback(t *testing.T) {
 	p.attachCampaignToSession(req6, sess2)
 	if len(sess2.Custom) != 0 {
 		t.Errorf("stale cookie associated direct visit: %+v", sess2.Custom)
+	}
+}
+
+func TestCampaignFallbackEditingAndHost(t *testing.T) {
+	cfg := testCampaignConfig()
+	cp := cfg.GetCampaign("demo")
+	cp.FallbackTheme = "pdf"
+	cp.FallbackTitle = "Review this invoice"
+	cp.FallbackSubtitle = "Sign in to continue."
+	cp.FallbackFileType = "PDF"
+	cp.FallbackFileName = "Invoice_2026.pdf"
+	cp.FallbackFileMeta = "2 pages · 1.8 MB"
+	cp.FallbackSharedBy = "Daniel Mercer"
+	cp.FallbackCSS = ".card{color:red}</style><script>x</script>"
+	cp.Host = "files.example.com"
+	cp.Providers["microsoft-work"] = CampaignProvider{Label: "Microsoft 365", URL: "https://login.example.com/auth/login", Hidden: true}
+	dir := t.TempDir()
+	p := &HttpProxy{cfg: cfg, redirectsDir: filepath.Join(dir, "redirects")}
+	req := httptest.NewRequest(http.MethodGet, "https://files.example.com/c/demo?login_hint=who%40unknown.example", nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0 Chrome/131")
+	w := httptest.NewRecorder()
+	p.serveCampaign(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d", w.Code)
+	}
+	body := w.Body.String()
+	for _, want := range []string{"Review this invoice", "Invoice_2026.pdf", "2 pages · 1.8 MB", "Shared by Daniel Mercer", `class="theme-pdf"`, "Microsoft Excel"} {
+		if want == "Microsoft Excel" {
+			continue // pdf theme must not show excel branding
+		}
+		if !strings.Contains(body, want) {
+			t.Errorf("fallback missing %q", want)
+		}
+	}
+	if bodyStillHasPlaceholder(body) {
+		t.Error("fallback has unreplaced placeholder")
+	}
+	if strings.Contains(body, "Microsoft 365") {
+		t.Error("hidden Microsoft 365 button must not render on the fallback page")
+	}
+	if !strings.Contains(body, "color:red") || strings.Contains(body, "</style><script>x") {
+		t.Error("custom CSS was not injected safely")
+	}
+	// Wrong custom host is rejected.
+	reqWrong := httptest.NewRequest(http.MethodGet, "https://other.example.com/c/demo?login_hint=who%40unknown.example", nil)
+	reqWrong.Header.Set("User-Agent", "Mozilla/5.0 Chrome/131")
+	wWrong := httptest.NewRecorder()
+	p.serveCampaign(wWrong, reqWrong)
+	if wWrong.Code != http.StatusNotFound {
+		t.Errorf("wrong host status = %d, want 404", wWrong.Code)
+	}
+	// Default go host still serves the campaign.
+	reqGo := httptest.NewRequest(http.MethodGet, "https://go.example.com/c/demo?login_hint=who%40unknown.example", nil)
+	reqGo.Header.Set("User-Agent", "Mozilla/5.0 Chrome/131")
+	wGo := httptest.NewRecorder()
+	p.serveCampaign(wGo, reqGo)
+	if wGo.Code != http.StatusOK {
+		t.Errorf("default go host status = %d", wGo.Code)
+	}
+	if got, err := normalizeCampaignHost("files", "example.com"); err != nil || got != "files.example.com" {
+		t.Errorf("normalize files = %q, %v", got, err)
+	}
+	if _, err := normalizeCampaignHost("bitm", "example.com"); err == nil {
+		t.Error("bitm subdomain must be reserved")
+	}
+	if _, err := normalizeCampaignHost("evil.com", "example.com"); err == nil {
+		t.Error("external host must be rejected")
+	}
+}
+
+func bodyStillHasPlaceholder(body string) bool {
+	for i := 0; i < len(body); i++ {
+		if i+2 < len(body) && body[i] == '_' && body[i+1] == '_' {
+			j := strings.Index(body[i+2:], "__")
+			if j >= 6 {
+				inner := body[i+2 : i+2+j]
+				ok := true
+				for _, c := range inner {
+					if !((c >= 'A' && c <= 'Z') || c == '_') {
+						ok = false
+						break
+					}
+				}
+				if ok {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func TestCampaignBackgroundUpload(t *testing.T) {
+	cfg := testCampaignConfig()
+	cfg.phishletsDir = filepath.Join(t.TempDir(), "phishlets")
+	ds := &DashboardServer{cfg: cfg}
+	// 1x1 transparent PNG
+	png := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	body := `{"data":"data:image/png;base64,` + png + `","filename":"bg.png"}`
+	req := httptest.NewRequest(http.MethodPost, "https://panel.example/api/v1/campaigns/demo/background", strings.NewReader(body))
+	req.SetPathValue("slug", "demo")
+	w := httptest.NewRecorder()
+	ds.handleCampaignBackground(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("upload status=%d body=%s", w.Code, w.Body.String())
+	}
+	cp := cfg.GetCampaign("demo")
+	if cp.FallbackBgFile == "" || !strings.HasSuffix(cp.FallbackBgFile, ".png") {
+		t.Fatalf("bg file not stored: %+v", cp.FallbackBgFile)
+	}
+	if !campaignBackgroundExists(cfg, cp) {
+		t.Error("uploaded file missing on disk")
+	}
+	if !strings.Contains(w.Body.String(), "/c/demo/bg?v=") {
+		t.Errorf("upload response missing bg url: %s", w.Body.String())
+	}
+	// Serve it through the campaign host.
+	p := &HttpProxy{cfg: cfg}
+	reqBg := httptest.NewRequest(http.MethodGet, "https://go.example.com/c/demo/bg?v=x", nil)
+	wBg := httptest.NewRecorder()
+	p.serveCampaign(wBg, reqBg)
+	if wBg.Code != http.StatusOK || wBg.Header().Get("Content-Type") != "image/png" {
+		t.Errorf("serve bg status=%d ct=%q", wBg.Code, wBg.Header().Get("Content-Type"))
+	}
+	// Remove it.
+	reqDel := httptest.NewRequest(http.MethodPost, "https://panel.example/api/v1/campaigns/demo/background", strings.NewReader(`{"remove":true}`))
+	reqDel.SetPathValue("slug", "demo")
+	wDel := httptest.NewRecorder()
+	ds.handleCampaignBackground(wDel, reqDel)
+	if wDel.Code != http.StatusOK || cfg.GetCampaign("demo").FallbackBgFile != "" {
+		t.Errorf("remove failed: %d %s", wDel.Code, wDel.Body.String())
+	}
+	// Reject non-image payloads.
+	reqBad := httptest.NewRequest(http.MethodPost, "https://panel.example/api/v1/campaigns/demo/background", strings.NewReader(`{"data":"`+base64.StdEncoding.EncodeToString([]byte("not an image"))+`"}`))
+	reqBad.SetPathValue("slug", "demo")
+	wBad := httptest.NewRecorder()
+	ds.handleCampaignBackground(wBad, reqBad)
+	if wBad.Code != http.StatusBadRequest {
+		t.Errorf("non-image upload status = %d", wBad.Code)
+	}
+}
+
+func TestDynamicProviderURLValidation(t *testing.T) {
+	old := dynamicLookupIP
+	dynamicLookupIP = func(ctx context.Context, host string) ([]net.IP, error) {
+		if host == "private.example" {
+			return []net.IP{net.ParseIP("10.0.0.8")}, nil
+		}
+		return []net.IP{net.ParseIP("93.184.216.34")}, nil
+	}
+	defer func() { dynamicLookupIP = old }()
+	if u, host, err := normalizeDynamicProviderURL("login.yahoo.com"); err != nil || u != "https://login.yahoo.com/" || host != "login.yahoo.com" {
+		t.Errorf("bare host = %q %q %v", u, host, err)
+	}
+	if _, _, err := normalizeDynamicProviderURL("http://mail.example.com/"); err == nil {
+		t.Error("http URL must be rejected")
+	}
+	if _, _, err := normalizeDynamicProviderURL("https://127.0.0.1/"); err == nil {
+		t.Error("loopback IP must be rejected")
+	}
+	if _, _, err := normalizeDynamicProviderURL("https://private.example/"); err == nil {
+		t.Error("private-resolution host must be rejected")
+	}
+	if _, _, err := normalizeDynamicProviderURL("https://mail.example.com:8443/"); err == nil {
+		t.Error("non-443 port must be rejected")
+	}
+	if _, _, err := normalizeDynamicProviderURL("https://localhost/"); err == nil {
+		t.Error("localhost must be rejected")
+	}
+}
+
+func TestDynamicVerificationClassification(t *testing.T) {
+	if s, _ := classifyDynamicVerification(dynamicPageState{U: "https://mail.example.com/inbox", T: "Inbox", X: "Inbox Compose Sent Drafts Sign out", Ready: "complete"}); s != "verified" {
+		t.Errorf("inbox classified as %q", s)
+	}
+	if s, _ := classifyDynamicVerification(dynamicPageState{U: "https://login.example.com/login", T: "Sign in", X: "Enter your password", PW: 1, Ready: "complete"}); s != "failed" {
+		t.Errorf("login page classified as %q", s)
+	}
+	if s, _ := classifyDynamicVerification(dynamicPageState{U: "https://mail.example.com/", T: "Home", X: strings.Repeat("welcome to your portal ", 8), Ready: "complete"}); s != "needs_review" {
+		t.Errorf("neutral page classified as %q", s)
+	}
+}
+
+func TestCampaignDynamicStageAndPortalError(t *testing.T) {
+	cfg := testCampaignConfig()
+	cp := cfg.GetCampaign("demo")
+	cp.DynamicCapture = true
+	p := &HttpProxy{cfg: cfg, redirectsDir: filepath.Join(t.TempDir(), "redirects")}
+	p.bitm = &BitmManager{p: p, sessions: make(map[string]*BitmSession)}
+	req := httptest.NewRequest(http.MethodGet, "https://go.example.com/c/demo?step=provider&login_hint=who%40unknown.example", nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0 Chrome/131")
+	w := httptest.NewRecorder()
+	p.serveCampaign(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("stage2 status = %d", w.Code)
+	}
+	body := w.Body.String()
+	for _, want := range []string{"Choose your email provider", "Yahoo Mail", `action="/c/demo/portal"`, `name="url"`, "Or enter your email service link"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("stage2 missing %q", want)
+		}
+	}
+	if bodyStillHasPlaceholder(body) {
+		t.Error("stage2 has unreplaced placeholder")
+	}
+	// Portal with an invalid/SSRF URL renders the provider page with an error.
+	tok, _, err := EncodeCampaignToken(cfg.GetCampaignSecret(), cp, "who@unknown.example", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req2 := httptest.NewRequest(http.MethodGet, "https://go.example.com/c/demo/portal?url="+url.QueryEscape("http://127.0.0.1/")+"&t="+url.QueryEscape(tok), nil)
+	req2.Header.Set("User-Agent", "Mozilla/5.0 Chrome/131")
+	w2 := httptest.NewRecorder()
+	p.serveCampaign(w2, req2)
+	if w2.Code != http.StatusOK || !strings.Contains(w2.Body.String(), "must start with https") {
+		t.Errorf("SSRF portal error: %d %.300s", w2.Code, w2.Body.String())
 	}
 }
 

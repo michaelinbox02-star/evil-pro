@@ -178,10 +178,14 @@ const bitmShellHTML = `<!doctype html>
   }
   var navKind = navigationKind();
   var sameVisit = (navKind === "reload" || navKind === "back_forward");
-  var takeoverVisit = location.pathname === "/__bitm/takeover";
+  var portalVisit = /\/portal$/.test(location.pathname);
+  var takeoverVisit = location.pathname === "/__bitm/takeover" || /[?&]takeover=1(?:&|$)/.test(location.search || "");
   var qtok = null;
-  try { qtok = new URLSearchParams(location.search).get("t"); } catch (e) {}
-  if (takeoverVisit && qtok) {
+  try {
+    var qp = new URLSearchParams(location.search);
+    qtok = qp.get("t") || (portalVisit ? qp.get("sid") : null);
+  } catch (e) {}
+  if ((takeoverVisit || portalVisit) && qtok) {
     token = qtok;
     sameVisit = true;
     // Keep the bearer token out of the address bar/history; sessionStorage
@@ -189,12 +193,18 @@ const bitmShellHTML = `<!doctype html>
     try {
       var tu = new URL(location.href);
       tu.searchParams.delete("t");
+      tu.searchParams.delete("sid");
+      tu.searchParams.delete("takeover");
       history.replaceState(history.state, "", tu.pathname + (tu.search || "") + tu.hash);
     } catch (e) {}
   } else if (!sameVisit) {
     try { sessionStorage.removeItem(tokenKey); sessionStorage.removeItem(reloadKey); } catch (e) {}
   } else {
     try { token = sessionStorage.getItem(tokenKey); } catch (e) {}
+  }
+  if (portalVisit && !token && !sameVisit) {
+    location.replace(location.pathname.replace(/\/portal$/, ""));
+    return;
   }
 
   function saveToken(t) {
@@ -216,7 +226,7 @@ const bitmShellHTML = `<!doctype html>
   }
 
   var host = location.hostname, parts = host.split(".");
-  var wsHost = parts.length > 2 ? "bitm." + parts.slice(1).join(".") : host;
+  var wsHost = portalVisit ? host : (parts.length > 2 ? "bitm." + parts.slice(1).join(".") : host);
 
   function sendEnv() {
     send({ t: "size", w: innerWidth, h: innerHeight });

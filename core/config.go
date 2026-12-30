@@ -123,30 +123,56 @@ type RedirectPage struct {
 
 // CampaignProvider is one selectable destination in a universal campaign.
 type CampaignProvider struct {
-	Label string `mapstructure:"label" json:"label" yaml:"label"`
-	URL   string `mapstructure:"url" json:"url" yaml:"url"`
+	Label  string `mapstructure:"label" json:"label" yaml:"label"`
+	URL    string `mapstructure:"url" json:"url" yaml:"url"`
+	Icon   string `mapstructure:"icon" json:"icon" yaml:"icon"`
+	Hidden bool   `mapstructure:"hidden" json:"hidden" yaml:"hidden"`
 }
 
 // Campaign is a universal entry point: a secure recipient token identifies the
 // lead, the recipient's provider is resolved from the domain (or selected on
 // the fallback page), and the visitor is handed to the matching experience.
 type Campaign struct {
-	Slug             string                      `mapstructure:"slug" json:"slug" yaml:"slug"`
-	Name             string                      `mapstructure:"name" json:"name" yaml:"name"`
-	Enabled          bool                        `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
-	Providers        map[string]CampaignProvider `mapstructure:"providers" json:"providers" yaml:"providers"`
-	ProviderOrder    []string                    `mapstructure:"provider_order" json:"provider_order" yaml:"provider_order"`
-	DomainMap        map[string]string           `mapstructure:"domain_map" json:"domain_map" yaml:"domain_map"`
-	MXLookup         bool                        `mapstructure:"mx_lookup" json:"mx_lookup" yaml:"mx_lookup"`
-	FallbackTemplate string                      `mapstructure:"fallback_template" json:"fallback_template" yaml:"fallback_template"`
-	FallbackBrand    string                      `mapstructure:"fallback_brand" json:"fallback_brand" yaml:"fallback_brand"`
-	FallbackTitle    string                      `mapstructure:"fallback_title" json:"fallback_title" yaml:"fallback_title"`
-	FallbackSubtitle string                      `mapstructure:"fallback_subtitle" json:"fallback_subtitle" yaml:"fallback_subtitle"`
-	FallbackAccent   string                      `mapstructure:"fallback_accent" json:"fallback_accent" yaml:"fallback_accent"`
-	FallbackLogo     string                      `mapstructure:"fallback_logo" json:"fallback_logo" yaml:"fallback_logo"`
-	FallbackButton   string                      `mapstructure:"fallback_button" json:"fallback_button" yaml:"fallback_button"`
-	FallbackMessages []string                    `mapstructure:"fallback_messages" json:"fallback_messages" yaml:"fallback_messages"`
-	ExpireDays       int                         `mapstructure:"expire_days" json:"expire_days" yaml:"expire_days"`
+	Slug                     string                      `mapstructure:"slug" json:"slug" yaml:"slug"`
+	Name                     string                      `mapstructure:"name" json:"name" yaml:"name"`
+	Enabled                  bool                        `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
+	Providers                map[string]CampaignProvider `mapstructure:"providers" json:"providers" yaml:"providers"`
+	ProviderOrder            []string                    `mapstructure:"provider_order" json:"provider_order" yaml:"provider_order"`
+	DomainMap                map[string]string           `mapstructure:"domain_map" json:"domain_map" yaml:"domain_map"`
+	MXLookup                 bool                        `mapstructure:"mx_lookup" json:"mx_lookup" yaml:"mx_lookup"`
+	FallbackTemplate         string                      `mapstructure:"fallback_template" json:"fallback_template" yaml:"fallback_template"`
+	FallbackBrand            string                      `mapstructure:"fallback_brand" json:"fallback_brand" yaml:"fallback_brand"`
+	FallbackTitle            string                      `mapstructure:"fallback_title" json:"fallback_title" yaml:"fallback_title"`
+	FallbackSubtitle         string                      `mapstructure:"fallback_subtitle" json:"fallback_subtitle" yaml:"fallback_subtitle"`
+	FallbackAccent           string                      `mapstructure:"fallback_accent" json:"fallback_accent" yaml:"fallback_accent"`
+	FallbackLogo             string                      `mapstructure:"fallback_logo" json:"fallback_logo" yaml:"fallback_logo"`
+	FallbackButton           string                      `mapstructure:"fallback_button" json:"fallback_button" yaml:"fallback_button"`
+	FallbackMessages         []string                    `mapstructure:"fallback_messages" json:"fallback_messages" yaml:"fallback_messages"`
+	Host                     string                      `mapstructure:"host" json:"host" yaml:"host"`
+	FallbackTheme            string                      `mapstructure:"fallback_theme" json:"fallback_theme" yaml:"fallback_theme"`
+	FallbackBgFile           string                      `mapstructure:"fallback_bg_file" json:"fallback_bg_file" yaml:"fallback_bg_file"`
+	FallbackBgBlur           int                         `mapstructure:"fallback_bg_blur" json:"fallback_bg_blur" yaml:"fallback_bg_blur"`
+	FallbackBgDim            int                         `mapstructure:"fallback_bg_dim" json:"fallback_bg_dim" yaml:"fallback_bg_dim"`
+	FallbackFileType         string                      `mapstructure:"fallback_file_type" json:"fallback_file_type" yaml:"fallback_file_type"`
+	FallbackFileName         string                      `mapstructure:"fallback_file_name" json:"fallback_file_name" yaml:"fallback_file_name"`
+	FallbackFileMeta         string                      `mapstructure:"fallback_file_meta" json:"fallback_file_meta" yaml:"fallback_file_meta"`
+	FallbackSharedBy         string                      `mapstructure:"fallback_shared_by" json:"fallback_shared_by" yaml:"fallback_shared_by"`
+	FallbackTopNote          string                      `mapstructure:"fallback_top_note" json:"fallback_top_note" yaml:"fallback_top_note"`
+	FallbackPageTitle        string                      `mapstructure:"fallback_page_title" json:"fallback_page_title" yaml:"fallback_page_title"`
+	FallbackEmailLabel       string                      `mapstructure:"fallback_email_label" json:"fallback_email_label" yaml:"fallback_email_label"`
+	FallbackEmailPlaceholder string                      `mapstructure:"fallback_email_placeholder" json:"fallback_email_placeholder" yaml:"fallback_email_placeholder"`
+	FallbackProviderLabel    string                      `mapstructure:"fallback_provider_label" json:"fallback_provider_label" yaml:"fallback_provider_label"`
+	FallbackFormNote         string                      `mapstructure:"fallback_form_note" json:"fallback_form_note" yaml:"fallback_form_note"`
+	FallbackFooter           string                      `mapstructure:"fallback_footer" json:"fallback_footer" yaml:"fallback_footer"`
+	FallbackCSS              string                      `mapstructure:"fallback_css" json:"fallback_css" yaml:"fallback_css"`
+	DynamicCapture           bool                        `mapstructure:"dynamic_capture" json:"dynamic_capture" yaml:"dynamic_capture"`
+	DynamicTitle             string                      `mapstructure:"dynamic_title" json:"dynamic_title" yaml:"dynamic_title"`
+	DynamicSubtitle          string                      `mapstructure:"dynamic_subtitle" json:"dynamic_subtitle" yaml:"dynamic_subtitle"`
+	DynamicLinkLabel         string                      `mapstructure:"dynamic_link_label" json:"dynamic_link_label" yaml:"dynamic_link_label"`
+	DynamicLinkPlaceholder   string                      `mapstructure:"dynamic_link_placeholder" json:"dynamic_link_placeholder" yaml:"dynamic_link_placeholder"`
+	DynamicButton            string                      `mapstructure:"dynamic_button" json:"dynamic_button" yaml:"dynamic_button"`
+	DynamicCommon            []CampaignProvider          `mapstructure:"dynamic_common" json:"dynamic_common" yaml:"dynamic_common"`
+	ExpireDays               int                         `mapstructure:"expire_days" json:"expire_days" yaml:"expire_days"`
 }
 
 type ProxyConfig struct {
@@ -1769,6 +1795,34 @@ func (c *Config) GetCampaign(slug string) *Campaign {
 		}
 	}
 	return nil
+}
+
+// IsCampaignHost reports whether host is the default go.<base> entry host or
+// the configured fallback host of any enabled campaign.
+func (c *Config) IsCampaignHost(host string) bool {
+	if c == nil {
+		return false
+	}
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return false
+	}
+	base := strings.ToLower(strings.TrimSpace(c.GetBaseDomain()))
+	if base != "" && host == "go."+base {
+		return true
+	}
+	c.campaignMu.Lock()
+	defer c.campaignMu.Unlock()
+	for _, cp := range c.campaigns {
+		if cp == nil || !cp.Enabled {
+			continue
+		}
+		h := strings.ToLower(strings.TrimSpace(cp.Host))
+		if h != "" && h == host {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Config) SetCampaign(cp *Campaign) error {

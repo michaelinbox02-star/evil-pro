@@ -11,19 +11,48 @@ Your sender software fills `{email}` automatically. The link also accepts
 `email` and `e` as aliases. No per-recipient token generation is required. The
 server normalises the address, mints the opaque AES-256-GCM token server-side,
 and forwards the provider's prefill parameter (`Email` for Google,
-`login_hint` for Microsoft/others) to the configured lure. The legacy `?t=<token>`
+`login_hint` for Microsoft/others) to the configured lure. Legacy `?t=<token>`
 links generated in the panel remain supported.
+
+## Fallback subdomain
+
+Each campaign can set its own fallback host (for example
+`files.workaccountshq.com` or just `files` which expands to
+`files.workaccountshq.com`). It must be under the base domain and cannot
+conflict with the dashboard or an existing lure hostname. The wildcard DNS and
+certificate cover it automatically. Empty keeps `go.<baseDomain>`. Both the
+custom host and the default go host serve the campaign.
 
 ## Resolution order
 
 1. Explicit `?p=<provider>` (used by the fallback provider buttons).
 2. Campaign `domain_map` override (exact domain match, e.g. `acme.com=google`).
 3. Built-in consumer map: `gmail.com`/`googlemail.com` → `google`;
-   `outlook.com`/`hotmail.com`/`live.com`/`msn.com`/`passport.com` (and common
-   regional variants) → `microsoft`; `163.com`/`126.com`/`yeah.net` → `netease`.
+   Outlook/Hotmail/Live/MSN/Passport (and common regional variants) →
+   `microsoft`; `163.com`/`126.com`/`yeah.net` → `netease`.
 4. Optional MX lookup (`mx_lookup: true`) for custom domains, cached for 6 hours.
    A custom domain on Microsoft MX is routed to `microsoft-work` when configured.
-5. Fallback template (`fallback_template`, default `provider-router`).
+5. Fallback page (`fallback_template`, default `provider-router`).
+
+## Editable file-share fallback
+
+The fallback is a file-share landing page with four built-in scenes plus an
+uploadable background:
+
+* `excel` - blurred Microsoft Excel sheet, white file card, green accent.
+* `pdf` - dark blurred PDF document preview, red accent.
+* `drive` - blurred Google Drive file grid, rounded Google-style card.
+* `enterprise` - dark blurred spreadsheet, frosted glass workspace card.
+
+Every visible piece of copy is editable from the Control Panel campaign editor:
+brand, top-right note, file badge, file name, file details, shared-by, heading,
+browser tab title, subtitle, email label/placeholder, button text, provider
+section label, form note, footer, accent color, logo, blur (1-40 px) and dim
+(1-95%). A custom background image (PNG, JPEG, WebP, GIF up to 4 MB) overrides
+the theme scene and is served at `/c/<slug>/bg`. Custom CSS can override any
+style. Providers are fully editable rows (key, label, URL, icon, hidden toggle,
+order); Microsoft 365 is hidden by default while remaining available for
+automatic routing. A blank provider row list is prevented server-side.
 
 ## Fallback behaviour (unknown or unsupported providers)
 
@@ -31,46 +60,38 @@ When the email cannot be matched to a configured lure, the fallback page:
 
 - records the email as a lead in `cfg/captures.jsonl` **and** as a `campaign`
   session (username = email, stage = email) so it appears in Sessions;
-- if the domain is a known provider without a lure (Yahoo, iCloud, AOL, Proton,
-  Zoho, Yandex, GMX, mail.com, Mail.ru, Fastmail, Tuta, HEY, QQ, Web.de, Orange,
-  La Poste, Seznam), shows a clean handoff and redirects to that provider's real
-  sign-in page — the wrong provider's lure is never shown;
-- otherwise keeps the email pre-filled in a clean sign-in form, offers the
-  configured provider buttons (carrying the opaque token so selecting one still
-  associates the lead), and validates invalid addresses without capturing them.
+- shows the file-share page with the email pre-filled;
+- when **dynamic provider capture** is enabled, submitting the email opens a
+  second page with common provider buttons plus a custom email-service link
+  field. Common providers are editable (Label | URL per line) and default to
+  Yahoo, iCloud, AOL, Proton, Zoho, Yandex, GMX, mail.com, Mail.ru, QQ, 163 and
+  Fastmail;
+- if dynamic capture is disabled, known providers without a lure show a clean
+  handoff to their real sign-in page and unknown domains keep the provider
+  chooser.
 
-Tokens are also set as the HttpOnly/Secure/SameSite=Lax cookie `__bitm_campaign`
-scoped to `.<baseDomain>` (24 h or remaining token lifetime) and the opaque
-`cid` is appended to the lure URL. Proxy/BitM sessions store `campaign` and
-`lead_email` in custom fields.
+### Dynamic provider capture
 
-## Provider setup
+Submitting a provider link (or clicking a common provider) validates the URL
+(HTTPS only, public host only, standard port, private/loopback/metadata IPs
+blocked) and opens that real provider login page in a generic cast-mode BitM
+session under `/c/<slug>/portal`. The session captures cookies for the
+provider's domain family and periodically verifies them in a clean incognito
+browser context created inside the same Chrome:
 
-Dashboard API (`admin` panel):
+1. only provider-related cookies are replayed;
+2. the verification tab navigates to the latest page URL;
+3. the page is classified as `verified` (authenticated markers such as Inbox,
+   Compose, Sign out), `needs_review` (page loaded without login form but no
+   strong marker) or failed (login form/redirect still shown).
 
-```http
-POST /api/v1/campaigns
-{
-  "slug": "universal",
-  "name": "Universal campaign",
-  "enabled": true,
-  "providers": {
-    "google":         {"label": "Google",        "url": "https://accounts.<baseDomain>/<path>"},
-    "microsoft":      {"label": "Microsoft",     "url": "https://signin.<baseDomain>/auth/login"},
-    "microsoft-work": {"label": "Microsoft 365", "url": "https://login.<baseDomain>/auth/login"},
-    "netease":        {"label": "163 / NetEase Mail", "url": "https://mail163.<baseDomain>/<path>"}
-  },
-  "provider_order": ["google", "microsoft", "microsoft-work", "netease"],
-  "domain_map": {},
-  "mx_lookup": true,
-  "fallback_template": "provider-router",
-  "expire_days": 30
-}
-```
-
-The control panel exposes the same operations under **Campaigns**, but no
-per-recipient work is needed for the sender link above. The fallback template
-must contain the `__PROVIDERS__` slot (only `provider-router` by default).
+Only `verified` promotes the session to `authenticated`, marks it usable, and
+sends the normal dashboard/Telegram notification with the live BitM takeover
+link. `needs_review` and `pending` appear as badges in the Sessions table.
+Generic verification is heuristic; providers that block datacenter IPs or use
+device-bound auth may require review. Dynamic sessions keep their Chrome profile
+under `cfg/bitm-profiles/<token>` so the operator takeover link can resume the
+live session or restore it after a restart.
 
 ## Logging and anti-GSB
 
