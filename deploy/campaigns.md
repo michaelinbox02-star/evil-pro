@@ -39,10 +39,13 @@ custom host and the default go host serve the campaign.
 The fallback is a file-share landing page with four built-in scenes plus an
 uploadable background:
 
-* `excel` - blurred Microsoft Excel sheet, white file card, green accent.
-* `pdf` - dark blurred PDF document preview, red accent.
-* `drive` - blurred Google Drive file grid, rounded Google-style card.
-* `enterprise` - dark blurred spreadsheet, frosted glass workspace card.
+* `excel` - Microsoft 365 / Excel style file-share page with a crisp
+  spreadsheet preview and Fluent form.
+* `pdf` - Adobe Document Cloud style share page with a document preview panel.
+* `drive` - Google Drive style share card with a top preview area and Material
+  actions.
+* `enterprise` - dark Microsoft OneDrive secure file-share card with a dark
+  document preview.
 
 Every visible piece of copy is editable from the Control Panel campaign editor:
 brand, top-right note, file badge, file name, file details, shared-by, heading,
@@ -56,9 +59,10 @@ automatic routing. A blank provider row list is prevented server-side. Built-in
 provider buttons use real brand marks (Google, Microsoft, Yahoo, iCloud, AOL,
 Proton, Zoho, Yandex, GMX, mail.com, Mail.ru, QQ, 163, Fastmail) instead of
 letter initials; common-provider rows without an explicit icon are matched to
-their brand mark automatically. All four scenes include the layered app
-background, file preview, staggered entrance, focus states and reduced-motion
-support.
+their brand mark automatically. Each scene uses a white app top bar, crisp file
+preview, clean file metadata row, focused sign-in form and provider choices in
+the same modern style as the Adobe share and Google Drive redirect pages.
+Mobile layouts stack cleanly and respect reduced-motion settings.
 
 ## Fallback behaviour (unknown or unsupported providers)
 

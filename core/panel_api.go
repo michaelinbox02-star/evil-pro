@@ -1967,8 +1967,8 @@ func (ds *DashboardServer) handleRedirectTemplatePreview(w http.ResponseWriter, 
 		prev := campaignFallbackViewFor(&Campaign{Slug: "preview", FallbackTheme: "excel"}, "example.com")
 		repl := map[string]string{
 			"__PAGE_TITLE__": prev.PageTitle, "__TOP_NOTE__": prev.TopNote,
-			"__BODY_CLASS__": prev.BodyClass, "__ROOT_STYLE__": prev.RootStyle,
-			"__BG_STYLE__": "", "__FILE_TYPE__": prev.FileType,
+			"__BODY_CLASS__": prev.BodyClass, "__STAGE__": "email",
+			"__ROOT_STYLE__": prev.RootStyle, "__BG_STYLE__": "", "__FILE_TYPE__": prev.FileType,
 			"__FILE_TYPE_CLASS__": prev.FileTypeClass, "__FILE_NAME__": prev.FileName,
 			"__FILE_META__": prev.FileMeta, "__SHARED_BY_SUFFIX__": prev.SharedBySuffix,
 			"__EMAIL_LABEL__": prev.EmailLabel, "__EMAIL_PLACEHOLDER__": prev.EmailPlaceholder,

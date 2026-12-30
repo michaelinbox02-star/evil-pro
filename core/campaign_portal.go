@@ -273,6 +273,7 @@ func (p *HttpProxy) renderCampaignFallback(w http.ResponseWriter, r *http.Reques
 	}
 	page = strings.ReplaceAll(page, "__FORM_NOTE__", htmlAttrEscape(formNote))
 	page = strings.ReplaceAll(page, "__BODY_CLASS__", htmlAttrEscape(fb.BodyClass))
+	page = strings.ReplaceAll(page, "__STAGE__", htmlAttrEscape(stage))
 	page = strings.ReplaceAll(page, "__ROOT_STYLE__", htmlAttrEscape(fb.RootStyle))
 	page = strings.ReplaceAll(page, "__BG_STYLE__", htmlAttrEscape(fb.BgStyle))
 	page = strings.ReplaceAll(page, "__FILE_TYPE__", htmlAttrEscape(fb.FileType))
