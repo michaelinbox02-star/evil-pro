@@ -61,7 +61,7 @@ bitm_cookie_urls:
 # buid/fpc exist on the pristine page, so they mark a login by themselves.
 # Outlook/Hotmail consumer accounts authenticate against login.live.com and use
 # MSPAuth/PPAuth-family session cookies instead of the AAD ESTSAUTH cookies.
-bitm_auth_cookies: ["ESTSAUTH", "ESTSAUTHPERSISTENT", "MSPAuth", "MSPProf", "PPAuth", "RPSSecAuth", "WLSSC", "__Host-MSAAUTH"]
+bitm_auth_cookies: ["ESTSAUTH", "ESTSAUTHPERSISTENT", "MSPAuth", "MSPProf", "PPAuth", "RPSSecAuth", "WLSSC"]
 
 # Consumer-account jars live on .live.com as well as login.live.com.
 bitm_cookie_domains: ["live.com", "outlook.com", "hotmail.com"]

@@ -92,7 +92,7 @@ func (ds *DashboardServer) usableState(s *database.Session) (bool, string, []str
 	// also handles alternative flows — Microsoft consumer uses __Host-MSAAUTH/
 	// WLSSC instead of the AAD ESTSAUTH family — which the AND-shaped auth_tokens
 	// section cannot express.
-	if pl.Bitm {
+	if pl.Bitm && st >= database.StageAuthenticated {
 		if name := rs.BitmAuthCookie(pl.bitmAuthCookies); name != "" {
 			return true, "bitm auth cookie captured: " + name, nil
 		}

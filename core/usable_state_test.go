@@ -125,6 +125,20 @@ func TestUsableStateBitmConsumerMicrosoft(t *testing.T) {
 	if ok, reason, _ := ds.usableState(row2); ok {
 		t.Fatalf("Disabled placeholder alone must not be usable (reason %q)", reason)
 	}
+
+	// Microsoft sets __Host-MSAAUTH before the MFA challenge clears; a paused
+	// credentials-only session must not read as usable.
+	row3 := &database.Session{
+		Phishlet: "Msoft",
+		Stage:    database.StageCredentials,
+		CookieTokens: map[string]map[string]*database.CookieToken{
+			"login.live.com":             {"__Host-MSAAUTH": {Name: "__Host-MSAAUTH", Value: "pre-mfa-token"}},
+			".login.microsoftonline.com": domain("buid", "esctx", "fpc"),
+		},
+	}
+	if ok, reason, _ := ds.usableState(row3); ok {
+		t.Fatalf("pre-MFA __Host-MSAAUTH must not be usable (reason %q)", reason)
+	}
 }
 
 // A phishlet that declares no tokens still falls back to password + confirmation.
