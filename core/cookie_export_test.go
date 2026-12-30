@@ -24,3 +24,14 @@ func TestExportCookieAttrs(t *testing.T) {
 		t.Fatalf("host-only cookie lost its shape: %q hostOnly=%v path=%q", host, hostOnly, path)
 	}
 }
+
+func TestCookieExportTargetURL(t *testing.T) {
+	consumer := map[string]map[string]*database.CookieToken{".live.com": {}, "login.live.com": {}}
+	if got := cookieExportTargetURL("Msoft", nil, consumer); got != "https://outlook.live.com/mail/0/" {
+		t.Fatalf("consumer Msoft target = %q", got)
+	}
+	work := map[string]map[string]*database.CookieToken{".login.microsoftonline.com": {}}
+	if got := cookieExportTargetURL("Msoft", nil, work); got != "https://outlook.office.com/mail/" {
+		t.Fatalf("work Msoft target = %q", got)
+	}
+}
