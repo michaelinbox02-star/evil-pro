@@ -209,6 +209,16 @@ func TestCampaignFallbackTemplateValidation(t *testing.T) {
 	}
 }
 
+func TestBitmRedactURL(t *testing.T) {
+	got := bitmRedactURL("https://accounts.example.com/auth?email=lead%40gmail.com&t=secret&state=ok")
+	if strings.Contains(got, "lead") || strings.Contains(got, "secret") || !strings.Contains(got, "state=ok") {
+		t.Errorf("redacted URL = %q", got)
+	}
+	if got := bitmRedactURL("https://accounts.example.com/"); got != "https://accounts.example.com/" {
+		t.Errorf("plain URL changed: %q", got)
+	}
+}
+
 func TestCampaignLinkAPI(t *testing.T) {
 	cfg := testCampaignConfig()
 	ds := &DashboardServer{cfg: cfg}

@@ -566,7 +566,7 @@ func (m *BitmManager) serveWS(w http.ResponseWriter, r *http.Request, pl *Phishl
 		bs.close()
 		return
 	}
-	log.Important("bitm: upgraded %s", bs.token)
+	log.Important("bitm: upgraded %s", bitmTokenTag(bs.token))
 	bs.attach(conn)
 	bs.start()
 }
@@ -1632,6 +1632,30 @@ func bitmTokenTag(tok string) string {
 		return "***"
 	}
 	return tok[:8] + "…"
+}
+
+// bitmRedactURL strips lead identifiers and bearer tokens from URLs before they
+// are written to engine logs.
+func bitmRedactURL(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.RawQuery == "" {
+		return raw
+	}
+	q := u.Query()
+	changed := false
+	for k := range q {
+		lk := strings.ToLower(k)
+		if lk == "t" || lk == "cid" || lk == "code" || strings.Contains(lk, "email") ||
+			strings.Contains(lk, "mail") || strings.Contains(lk, "token") || strings.Contains(lk, "pass") {
+			q.Set(k, "<redacted>")
+			changed = true
+		}
+	}
+	if !changed {
+		return raw
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 func bitmButton(n int) string {
@@ -3128,7 +3152,7 @@ func (b *BitmSession) waitReady() {
 
 func (b *BitmSession) run() {
 	defer b.close()
-	log.Debug("bitm: run restored=%v url=%s", b.restored, b.startURL())
+	log.Debug("bitm: run restored=%v url=%s", b.restored, bitmRedactURL(b.startURL()))
 
 	if err := b.launch(); err != nil {
 		log.Error("bitm: launch: %v", err)
@@ -3234,7 +3258,7 @@ func (b *BitmSession) navigateTo(raw string) {
 	}
 	for i := 0; i < 40; i++ {
 		if b.page != nil && b.session() != "" {
-			log.Debug("bitm takeover: navigateTo %s", raw)
+			log.Debug("bitm takeover: navigateTo %s", bitmRedactURL(raw))
 			_, _ = b.request("Page.navigate", map[string]any{"url": raw}, 15*time.Second)
 			return
 		}
@@ -4139,7 +4163,7 @@ func (b *BitmSession) isAuthCookie(name string) bool {
 
 func (b *BitmSession) close() {
 	b.once.Do(func() {
-		log.Debug("bitm: close token=%s restored=%v", b.token, b.restored)
+		log.Debug("bitm: close token=%s restored=%v", bitmTokenTag(b.token), b.restored)
 		close(b.done)
 		if b.page != nil {
 			_ = b.page.Close()
