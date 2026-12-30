@@ -61,7 +61,7 @@ func campaignThemeDefaults(theme string) campaignFallbackDefaults {
 			Button: "View document", ProviderLabel: "Or continue with",
 			Footer:   "Adobe Document Cloud · Secure document sharing",
 			FormNote: "We could not identify your email provider automatically. Choose one below or try another address.",
-			TopNote:  "Secure document", Blur: 5, Dim: 38,
+			TopNote:  "Secure document", Blur: 4, Dim: 26,
 		}
 	case "drive":
 		return campaignFallbackDefaults{
@@ -73,11 +73,11 @@ func campaignThemeDefaults(theme string) campaignFallbackDefaults {
 			Button: "Open shared file", ProviderLabel: "Or continue with",
 			Footer:   "Google Drive · Secure file sharing",
 			FormNote: "We could not identify your email provider automatically. Choose one below or try another address.",
-			TopNote:  "Shared with you", Blur: 5, Dim: 22,
+			TopNote:  "Shared with you", Blur: 4, Dim: 14,
 		}
 	case "enterprise":
 		return campaignFallbackDefaults{
-			Brand: "Shared Workspace", Title: "You've been invited to view",
+			Brand: "Microsoft OneDrive", Title: "You've been invited to view",
 			Subtitle: "Enter your email address to access this shared file securely.",
 			Accent:   "#2b7de9", FileType: "XLS", FileName: "FY26_Revenue_Model_v4.xlsx",
 			FileMeta: "Excel Workbook · 4.8 MB", SharedBy: "Finance Team",
@@ -85,7 +85,7 @@ func campaignThemeDefaults(theme string) campaignFallbackDefaults {
 			Button: "Continue", ProviderLabel: "Or continue with",
 			Footer:   "Secure enterprise file sharing",
 			FormNote: "We could not identify your email provider automatically. Choose one below or try another address.",
-			TopNote:  "Encrypted", Blur: 6, Dim: 45,
+			TopNote:  "Shared with you", Blur: 5, Dim: 44,
 		}
 	default:
 		return campaignFallbackDefaults{
@@ -97,7 +97,7 @@ func campaignThemeDefaults(theme string) campaignFallbackDefaults {
 			Button: "Continue to view file", ProviderLabel: "Or continue with",
 			Footer:   "Protected file sharing",
 			FormNote: "We could not identify your email provider automatically. Choose one below or try another address.",
-			TopNote:  "Secure file share", Blur: 5, Dim: 24,
+			TopNote:  "Secure file share", Blur: 5, Dim: 20,
 		}
 	}
 }

@@ -37,31 +37,77 @@ var campaignCommonProviders = []campaignCommonProvider{
 	{Key: "fastmail", Label: "Fastmail", URL: "https://app.fastmail.com/login"},
 }
 
+func campaignIconKeyFor(label, rawurl string) string {
+	s := strings.ToLower(label + " " + rawurl)
+	switch {
+	case strings.Contains(s, "google"), strings.Contains(s, "gmail"):
+		return "google"
+	case strings.Contains(s, "microsoft"), strings.Contains(s, "outlook"), strings.Contains(s, "hotmail"), strings.Contains(s, "live.com"), strings.Contains(s, "office365"):
+		return "microsoft"
+	case strings.Contains(s, "yahoo"), strings.Contains(s, "ymail"):
+		return "yahoo"
+	case strings.Contains(s, "icloud"), strings.Contains(s, "apple"):
+		return "icloud"
+	case strings.Contains(s, "aol"):
+		return "aol"
+	case strings.Contains(s, "proton"):
+		return "proton"
+	case strings.Contains(s, "zoho"):
+		return "zoho"
+	case strings.Contains(s, "yandex"):
+		return "yandex"
+	case strings.Contains(s, "gmx"):
+		return "gmx"
+	case strings.Contains(s, "mail.com"):
+		return "mailcom"
+	case strings.Contains(s, "mail.ru"):
+		return "mailru"
+	case strings.Contains(s, "qq.com"), strings.Contains(s, "foxmail"):
+		return "qq"
+	case strings.Contains(s, "163.com"), strings.Contains(s, "126.com"), strings.Contains(s, "yeah.net"), strings.Contains(s, "netease"):
+		return "163"
+	case strings.Contains(s, "fastmail"):
+		return "fastmail"
+	}
+	return ""
+}
+
 func campaignCommonProviderButtons(cp *Campaign, token string) string {
 	var b strings.Builder
-	items := make([]campaignCommonProvider, 0, len(campaignCommonProviders))
+	type item struct {
+		key, label, url, icon string
+	}
+	items := make([]item, 0, len(campaignCommonProviders))
 	if cp != nil && len(cp.DynamicCommon) > 0 {
 		for i, p := range cp.DynamicCommon {
 			if p.Hidden || strings.TrimSpace(p.URL) == "" || strings.TrimSpace(p.Label) == "" {
 				continue
 			}
-			items = append(items, campaignCommonProvider{Key: fmt.Sprintf("p%d", i), Label: strings.TrimSpace(p.Label), URL: strings.TrimSpace(p.URL)})
+			lbl := strings.TrimSpace(p.Label)
+			u := strings.TrimSpace(p.URL)
+			icon := strings.TrimSpace(p.Icon)
+			if icon == "" {
+				icon = campaignIconKeyFor(lbl, u)
+			}
+			items = append(items, item{key: fmt.Sprintf("p%d", i), label: lbl, url: u, icon: icon})
 		}
 	} else {
-		items = append(items, campaignCommonProviders...)
+		for _, p := range campaignCommonProviders {
+			items = append(items, item{key: p.Key, label: p.Label, url: p.URL, icon: p.Key})
+		}
 	}
 	for _, p := range items {
-		href := "/c/" + url.PathEscape(cp.Slug) + "/portal?url=" + url.QueryEscape(p.URL)
+		href := "/c/" + url.PathEscape(cp.Slug) + "/portal?url=" + url.QueryEscape(p.url)
 		if token != "" {
 			href += "&t=" + url.QueryEscape(token)
 		}
-		initial := "?"
-		if lbl := strings.TrimSpace(p.Label); lbl != "" {
-			initial = strings.ToUpper(lbl[:1])
+		iconHTML := campaignProviderIcon(p.icon)
+		if strings.HasPrefix(p.icon, "http://") || strings.HasPrefix(p.icon, "https://") {
+			iconHTML = `<img src="` + html.EscapeString(p.icon) + `" alt="" width="20" height="20">`
 		}
 		b.WriteString(`<a class="provider" href="` + html.EscapeString(href) + `">` +
-			`<span class="pico"><span class="pi">` + html.EscapeString(initial) + `</span></span>` +
-			`<span class="plabel">` + html.EscapeString(p.Label) + `</span>` +
+			`<span class="pico">` + iconHTML + `</span>` +
+			`<span class="plabel">` + html.EscapeString(p.label) + `</span>` +
 			`<span class="parrow" aria-hidden="true">&#8250;</span></a>`)
 	}
 	return b.String()

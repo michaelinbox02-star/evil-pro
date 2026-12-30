@@ -52,7 +52,13 @@ section label, form note, footer, accent color, logo, blur (1-40 px) and dim
 the theme scene and is served at `/c/<slug>/bg`. Custom CSS can override any
 style. Providers are fully editable rows (key, label, URL, icon, hidden toggle,
 order); Microsoft 365 is hidden by default while remaining available for
-automatic routing. A blank provider row list is prevented server-side.
+automatic routing. A blank provider row list is prevented server-side. Built-in
+provider buttons use real brand marks (Google, Microsoft, Yahoo, iCloud, AOL,
+Proton, Zoho, Yandex, GMX, mail.com, Mail.ru, QQ, 163, Fastmail) instead of
+letter initials; common-provider rows without an explicit icon are matched to
+their brand mark automatically. All four scenes include the layered app
+background, file preview, staggered entrance, focus states and reduced-motion
+support.
 
 ## Fallback behaviour (unknown or unsupported providers)
 
@@ -85,6 +91,12 @@ browser context created inside the same Chrome:
    Compose, Sign out), `needs_review` (page loaded without login form but no
    strong marker) or failed (login form/redirect still shown).
 
+Login-page detection checks the URL host/path and visible password inputs before
+body text, while authenticated mailbox markers override words such as
+"password" that appear in message previews or settings. A `needs_review` result
+is re-verified once the browser navigates to a mailbox page, so a completed
+login still promotes and notifies.
+
 Only `verified` promotes the session to `authenticated`, marks it usable, and
 sends the normal dashboard/Telegram notification with the live BitM takeover
 link. `needs_review` and `pending` appear as badges in the Sessions table.
@@ -92,6 +104,19 @@ Generic verification is heuristic; providers that block datacenter IPs or use
 device-bound auth may require review. Dynamic sessions keep their Chrome profile
 under `cfg/bitm-profiles/<token>` so the operator takeover link can resume the
 live session or restore it after a restart.
+
+## Clearing session history
+
+The Dashboard Sessions page and the Control Panel server Management -> Sessions
+tab both provide **Clear all**, alongside single-session delete and selected
+bulk delete. Clearing removes the session rows and their captured tokens for the
+current scope (all sessions for the admin view, only in-scope sessions for a
+lure/phishlet-scoped viewer), drops deleted sessions from the live proxy maps,
+updates the in-memory session cache, and recompacts the database. Overview
+counts (total, authenticated, partial, active in the last 5 minutes, per-domain
+and country statistics, top phishlets) and exports are recomputed from the
+database on each request, so they stay in sync immediately after a deletion or
+clear.
 
 ## Logging and anti-GSB
 

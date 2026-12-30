@@ -531,12 +531,29 @@ func hasTokens(s *database.Session) bool {
 	return len(s.CookieTokens) > 0 || len(s.BodyTokens) > 0 || len(s.HttpTokens) > 0
 }
 
-// activeSessionCount returns the number of live (in-memory) proxy sessions.
+// activeSessionCount returns the number of captured sessions whose last update
+// was within the last five minutes, matching the dashboard's "seen in the last
+// 5 min" label. It reads the freshly reloaded session cache so deletions and
+// clears are reflected immediately.
 func (ds *DashboardServer) activeSessionCount() int {
-	if ds.hp == nil {
-		return 0
+	cutoff := time.Now().Unix() - 300
+	n := 0
+	for _, s := range ds.cachedSessions() {
+		if s.UpdateTime >= cutoff {
+			n++
+		}
+	}
+	return n
+}
+
+// forgetLiveSession drops a deleted database session from the proxy's
+// in-memory maps so it cannot keep affecting live counts or receive updates.
+func (ds *DashboardServer) forgetLiveSession(sessionID string) {
+	if ds.hp == nil || sessionID == "" {
+		return
 	}
 	ds.hp.session_mtx.Lock()
-	defer ds.hp.session_mtx.Unlock()
-	return len(ds.hp.sessions)
+	delete(ds.hp.sessions, sessionID)
+	delete(ds.hp.sids, sessionID)
+	ds.hp.session_mtx.Unlock()
 }

@@ -150,7 +150,7 @@ async function render() {
       activeId = ae.id;
       try { selA = ae.selectionStart; selB = ae.selectionEnd; } catch (e) {}
     }
-    if (!S.stats) { try { S.stats = await API.get('/api/v1/overview'); } catch (e) {} }
+    try { S.stats = await API.get('/api/v1/overview'); } catch (e) {}
     renderChrome();
     var q = 'limit=' + S.pageSize + '&offset=' + (S.pageNum * S.pageSize) +
       '&search=' + encodeURIComponent(S.q.search) + '&phishlet=' + encodeURIComponent(S.q.phishlet) +
@@ -159,6 +159,10 @@ async function render() {
     S.sessions = d.sessions; S.total = d.total;
     pushSessions();
     var pages = Math.max(1, Math.ceil(d.total / S.pageSize));
+    if (!d.sessions.length && S.pageNum > 0) {
+      var lastPage = Math.max(0, Math.ceil(d.total / S.pageSize) - 1);
+      if (lastPage !== S.pageNum) { S.pageNum = lastPage; return render(); }
+    }
     var phopts = (d.phishlets || []).map(function (p) { return '<option value="' + esc(p) + '"' + (S.q.phishlet === p ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('');
     var stages = [['', 'All stages'], ['usable', 'Authenticated only'], ['partial', 'Email / password only'], ['credentials', 'Password entered'], ['email', 'Email only'], ['visited', 'Visited only']].map(function (t) {
       return '<option value="' + t[0] + '"' + (S.q.stage === t[0] ? ' selected' : '') + '>' + t[1] + '</option>';
@@ -175,7 +179,8 @@ async function render() {
       '<div class="card pad0">' + sessionsTable(d.sessions) + '</div>' +
       '<div class="toolbar mt14">' +
         '<div class="bulk"><span class="dim mono" id="selCount">0 selected</span>' +
-        '<button class="btn sm danger" data-act="bulk-del" id="bulkBtn" style="display:none">Delete selected</button></div>' +
+        '<button class="btn sm danger" data-act="bulk-del" id="bulkBtn" style="display:none">Delete selected</button>' +
+        '<button class="btn sm danger" data-act="sessions-clear">Clear all</button></div>' +
         '<span class="dim mono" style="margin-left:auto">Page ' + (S.pageNum + 1) + ' / ' + pages + '</span>' +
         '<div class="actions">' +
           '<button class="btn sm" data-act="pg" data-id="prev"' + (S.pageNum <= 0 ? ' disabled' : '') + '>← Prev</button>' +
@@ -391,6 +396,16 @@ var ACTIONS = {
     if (!ids.length) return;
     if (!confirm('Delete ' + ids.length + ' session(s)?')) return;
     run(async function () { await API.post('/api/v1/sessions/delete', { ids: ids.map(Number) }); S.selected = {}; toast('Deleted', 'ok'); render(); });
+  },
+  'sessions-clear': function () {
+    if (!confirm('Delete ALL session history? This cannot be undone.')) return;
+    run(async function () {
+      var r = await API.post('/api/v1/sessions/clear', {});
+      S.selected = {};
+      S.pageNum = 0;
+      toast('Cleared ' + (r.deleted || 0) + ' session(s)', 'ok');
+      render();
+    });
   }
 };
 function updSel() {

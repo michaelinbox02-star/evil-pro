@@ -7,158 +7,244 @@
 <meta name="color-scheme" content="light">
 <title>__PAGE_TITLE__</title>
 <style>
-:root{--accent:__ACCENT__;--bg-blur:10px;--bg-dim:.35}
+:root{--accent:__ACCENT__;--bg-blur:8px;--bg-dim:.24}
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
-body{min-height:100vh;overflow-x:hidden;padding:24px 0;display:flex;align-items:center;justify-content:center;font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,"Helvetica Neue",Arial,sans-serif;color:#1b1b1b;background:#eef1f4;position:relative}
-.bg-scene,.bg-custom{display:none;position:fixed;inset:-36px;filter:blur(var(--bg-blur));transform:scale(1.04);transform-origin:center;pointer-events:none}
+body{min-height:100vh;overflow-x:hidden;padding:24px 0;display:flex;align-items:center;justify-content:center;font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,"Helvetica Neue",Arial,sans-serif;color:#1b1b1b;background:#eef1f4;position:relative;-webkit-font-smoothing:antialiased}
+button,input{font:inherit}
+.bg-scene,.bg-custom{display:none;position:fixed;inset:-40px;filter:blur(var(--bg-blur));transform:scale(1.06);transform-origin:center;pointer-events:none;animation:bgDrift 30s ease-in-out infinite alternate}
 .theme-excel .scene-excel,.theme-pdf .scene-pdf,.theme-drive .scene-drive,.theme-enterprise .scene-enterprise{display:block}
 .has-custom-bg .bg-scene{display:none!important}
 .has-custom-bg .bg-custom{display:block;background-size:cover;background-position:center;background-repeat:no-repeat}
-.scene-excel{background:#fff}
-.scene-pdf{background:#24262a}
-.scene-drive{background:#eef2f7}
-.scene-enterprise{background:#0a1622}
+.scene-excel{background:#f4f6f4}
+.scene-pdf{background:#eef0f3}
+.scene-drive{background:#f1f4f9}
+.scene-enterprise{background:#06131f}
 .shade{position:fixed;inset:0;pointer-events:none}
-.theme-excel .shade{background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(236,241,236,var(--bg-dim)))}
-.theme-pdf .shade{background:rgba(15,18,22,var(--bg-dim))}
-.theme-drive .shade{background:linear-gradient(180deg,rgba(238,242,247,.2),rgba(238,242,247,var(--bg-dim)))}
-.theme-enterprise .shade{background:rgba(5,17,29,var(--bg-dim))}
+.theme-excel .shade{background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(235,242,237,var(--bg-dim)))}
+.theme-pdf .shade{background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(238,240,244,var(--bg-dim)))}
+.theme-drive .shade{background:linear-gradient(180deg,rgba(248,250,253,.06),rgba(238,242,248,var(--bg-dim)))}
+.theme-enterprise .shade{background:radial-gradient(900px 520px at 72% 18%,rgba(0,120,212,.16),transparent 62%),rgba(4,15,26,var(--bg-dim))}
 
-/* ---- background scenes ---- */
-.sheet{position:absolute;inset:0;background:#fff;transform:rotate(-1.5deg) scale(1.12);transform-origin:center}
-.sheet .ribbon{height:70px;background:#217346;margin:-24px -24px 0;padding:26px 54px 0;color:#fff;font-size:13px;font-weight:600;display:flex;gap:22px}
-.sheet .grid{display:grid;grid-template-columns:44px repeat(8,1fr);font-size:12px;color:#3f3f3f;border-top:1px solid #d4d4d4;margin-top:12px}
+/* ---- Background scenes (blurred, layered app chrome) ---- */
+.sheet{position:absolute;inset:0;background:#fff;transform:rotate(-1.4deg) scale(1.12);transform-origin:center;box-shadow:0 40px 120px rgba(15,23,42,.18)}
+.sheet-title{height:34px;background:#185c37;color:#eaf4ee;display:flex;align-items:center;gap:10px;padding:0 20px;font-size:12px;font-weight:600}
+.sheet-title .dot{width:8px;height:8px;border-radius:50%;background:#8fd3ad}
+.sheet .ribbon{height:62px;background:#217346;padding:0 24px;color:#eef8f1;font-size:12px;font-weight:600;display:flex;align-items:center;gap:22px}
+.sheet .ribbon span:first-child{background:rgba(255,255,255,.16);padding:6px 12px;border-radius:4px}
+.sheet .formula{height:32px;background:#f8faf9;border-bottom:1px solid #d8e0db;display:flex;align-items:center;gap:12px;padding:0 20px;font-size:11px;color:#5f6b64}
+.sheet .formula .fx{width:54px;height:20px;border:1px solid #d8e0db;border-radius:3px;background:#fff}
+.sheet .grid{display:grid;grid-template-columns:42px repeat(8,1fr);font-size:12px;color:#3f3f3f;border-top:1px solid #d4d4d4;margin-top:0}
 .sheet .grid div{border-right:1px solid #e3e3e3;border-bottom:1px solid #e3e3e3;height:30px;padding:7px 8px;white-space:nowrap;overflow:hidden}
 .sheet .grid .hd,.sheet .grid .rh{background:#f3f4f6;color:#6b7280;text-align:center;padding:7px 0;font-weight:600}
 .sheet .grid .b{font-weight:700;color:#111827}
 .sheet .grid .r{color:#b91c1c}
 .sheet .grid .g{color:#107c41}
-.scene-enterprise .sheet{opacity:.55;transform:rotate(2deg) scale(1.18)}
-.scene-enterprise .sheet .ribbon{background:#173a2c}
-.pdfbg{position:absolute;inset:0;background:#3a3e45}
-.pdfpage{position:absolute;width:430px;height:560px;background:#fff;border-radius:4px;box-shadow:0 30px 80px rgba(0,0,0,.45);padding:46px 38px;color:#333;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-3deg);filter:blur(1px);opacity:.85}
-.pdfpage h3{margin:0 0 16px;font-size:26px;letter-spacing:-.6px}
-.pdfpage p{height:9px;background:#e5e7eb;border-radius:3px;margin:10px 0}
-.drivebg{position:absolute;inset:0;padding:80px 8vw;display:grid;grid-template-columns:repeat(3,1fr);gap:26px;opacity:.9}
-.ditem{height:118px;border-radius:12px;background:#fff;box-shadow:0 6px 18px rgba(15,23,42,.08);padding:16px;display:flex;gap:12px;align-items:center}
-.dthumb{width:46px;height:46px;border-radius:10px;background:#e8f0fe;display:flex;align-items:center;justify-content:center;font-size:20px}
-.dline{height:8px;border-radius:4px;background:#dbe3ee;margin:6px 0}
-.dline.short{width:55%}
+.sheet .grid .sel{outline:2px solid #107c41;outline-offset:-2px;background:#eef8f1;color:#0b5a2f;font-weight:600}
+.sheet .tabs{height:34px;background:#f2f5f3;border-top:1px solid #d8e0db;display:flex;align-items:center;gap:2px;padding:0 18px;font-size:11px;color:#4b5563}
+.sheet .tabs span{padding:6px 14px;border-radius:4px 4px 0 0}
+.sheet .tabs .on{background:#fff;border:1px solid #d8e0db;border-bottom-color:#fff;font-weight:700;color:#107c41}
+.scene-enterprise .sheet{opacity:.45;transform:rotate(2deg) scale(1.18)}
+.scene-enterprise .sheet-title{background:#09253a;color:#b8d4ea}
+.scene-enterprise .sheet-title .dot{background:#3aa0e8}
+.scene-enterprise .sheet .ribbon{background:#0f3b57}
+.scene-enterprise .sheet .ribbon span:first-child{background:rgba(255,255,255,.12)}
+.scene-enterprise .sheet .formula{background:#0c2233;border-color:rgba(255,255,255,.08);color:#9fb9cf}
 
-/* ---- card shell ---- */
-.card{position:relative;width:min(92vw,440px);margin:auto;border-radius:12px;overflow:hidden;z-index:1}
-.card .top{padding:18px 24px;display:flex;align-items:center;gap:10px;font-weight:600;font-size:14px}
-.brand-logo{display:inline-flex;align-items:center;justify-content:center;min-width:0}
-.brand-logo:empty{display:none}
+/* PDF scene */
+.pdfstage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:36px}
+.pdfpage{width:420px;height:560px;background:#fff;border-radius:3px;box-shadow:0 24px 70px rgba(20,24,32,.28);padding:44px 38px;color:#333;position:relative;flex:0 0 auto}
+.pdfpage:before{content:"";position:absolute;top:0;left:0;right:0;height:7px;background:#FA0F00;border-radius:3px 3px 0 0}
+.pdfpage:first-child{transform:rotate(-4deg) translateY(18px);opacity:.82}
+.pdfpage:last-child{transform:rotate(4deg) translateY(30px);opacity:.68}
+.pdfpage h3{margin:0 0 12px;font-size:23px;letter-spacing:-.4px;color:#1f1f1f}
+.pdfpage .pmeta{font-size:11px;color:#8a8a8a;margin-bottom:22px}
+.pdfpage p{height:8px;background:#e7e8ea;border-radius:3px;margin:10px 0}
+.pdfpage p.short{width:42%}.pdfpage p.mid{width:74%}.pdfpage p.wide{width:94%}
+.pdfpage .total{margin-top:30px;display:flex;justify-content:space-between;border-top:2px solid #222;padding-top:12px;font-size:12px;font-weight:700;color:#222}
+
+/* Drive scene */
+.drivechrome{position:absolute;inset:0;background:#fff}
+.drivebar{height:64px;border-bottom:1px solid #eceff3;display:flex;align-items:center;gap:14px;padding:0 34px;color:#5f6368;font-size:16px;font-weight:500}
+.drivebar .dlogo{width:30px;height:30px}
+.drivesearch{height:34px;width:300px;border-radius:999px;background:#f1f3f4;margin-left:24px}
+.drivebody{padding:48px 64px}
+.drivetitle{display:flex;align-items:center;gap:12px;color:#202124;font-size:18px;font-weight:500;margin-bottom:26px}
+.drivetitle .tb{width:150px;height:12px;border-radius:4px;background:#e6e9ee}
+.drivegrid{display:grid;grid-template-columns:repeat(4,1fr);gap:22px}
+.ditem{height:122px;border-radius:12px;background:#fff;border:1px solid #e8ebf0;box-shadow:0 2px 8px rgba(60,64,67,.05);padding:16px;display:flex;gap:12px;align-items:center}
+.dthumb{width:44px;height:44px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:19px}
+.dthumb.doc{background:#e8f0fe}.dthumb.sheet{background:#e6f4ea}.dthumb.slide{background:#fef7e0}.dthumb.pdf{background:#fce8e6}
+.dline{height:8px;border-radius:4px;background:#dfe4ec;margin:6px 0}
+.dline.short{width:54%}
+
+/* ---- Foreground card ---- */
+.card{position:relative;width:min(92vw,460px);margin:auto;border-radius:14px;overflow:hidden;z-index:1;animation:cardIn .42s cubic-bezier(.22,1,.36,1) both}
+.card .top{position:relative;padding:18px 24px;display:flex;align-items:center;gap:10px;font-weight:600;font-size:14px;letter-spacing:-.1px}
+.brand-logo{display:inline-flex;align-items:center;justify-content:center;min-width:0;flex:0 0 auto}
 .brand-logo img{height:24px;width:auto;display:block}
 .brand-logo .__logo_mark{width:26px!important;height:26px!important;border-radius:6px!important}
-.top .top-note{margin-left:auto;font-weight:400;font-size:12px;opacity:.78;white-space:nowrap}
+.theme-icon{display:none;width:24px;height:24px;align-items:center;justify-content:center}
+.theme-icon svg{width:24px;height:24px;display:block}
+.theme-excel .brand-logo:not(:has(img)):not(:has(.__logo_mark)) .ti-excel,
+.theme-pdf .brand-logo:not(:has(img)):not(:has(.__logo_mark)) .ti-pdf,
+.theme-drive .brand-logo:not(:has(img)):not(:has(.__logo_mark)) .ti-drive,
+.theme-enterprise .brand-logo:not(:has(img)):not(:has(.__logo_mark)) .ti-onedrive{display:flex}
+.top .top-note{margin-left:auto;font-weight:500;font-size:12px;opacity:.8;white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
+.top-note svg{width:12px;height:12px;flex:0 0 12px;opacity:.85}
 .card .body{padding:0 24px 24px}
-.file{display:flex;align-items:center;gap:12px;padding:12px;border-radius:8px;margin:4px 0 20px}
-.ficon{width:38px;height:38px;flex:0 0 38px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;letter-spacing:.2px;color:#fff;background:#475569}
+.file{display:flex;align-items:center;gap:12px;padding:12px;border-radius:10px;margin:4px 0 20px;animation:itemIn .42s .06s cubic-bezier(.22,1,.36,1) both}
+.ficon{width:42px;height:42px;flex:0 0 42px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;letter-spacing:.2px;color:#fff;background:#475569;box-shadow:0 2px 6px rgba(0,0,0,.12)}
 .ficon.xls{background:#107c41}
 .ficon.pdf{background:#c81e23}
 .ficon.doc{background:#1a56b0}
 .ficon.ppt{background:#b7472a}
-.fname{font-size:14px;font-weight:600;line-height:1.3;word-break:break-word}
-.fmeta{font-size:12px;margin-top:2px;opacity:.72;word-break:break-word}
-h1{margin:0 0 8px;font-size:24px;line-height:1.2;font-weight:650;letter-spacing:-.3px}
-.sub{margin:0 0 20px;font-size:14px;line-height:1.55;opacity:.72}
-.note{margin:0 0 16px;padding:8px 0;color:inherit;font-size:13px;line-height:18px;opacity:.75;border-bottom:1px solid currentColor}
+.fname{font-size:14px;font-weight:650;line-height:1.35;word-break:break-word;letter-spacing:-.1px}
+.fmeta{font-size:12px;margin-top:2px;opacity:.7;word-break:break-word}
+h1{margin:0 0 8px;font-size:24px;line-height:1.22;font-weight:650;letter-spacing:-.35px;animation:itemIn .42s .1s cubic-bezier(.22,1,.36,1) both}
+.sub{margin:0 0 20px;font-size:14px;line-height:1.55;opacity:.72;animation:itemIn .42s .14s cubic-bezier(.22,1,.36,1) both}
+.note{margin:0 0 16px;padding:8px 0;font-size:13px;line-height:18px;opacity:.75;border-bottom:1px solid currentColor}
 .note[hidden]{display:none!important}
 label.lbl{display:block;font-size:12px;font-weight:600;margin:0 0 6px}
-.input{display:block;width:100%;height:42px;border-radius:6px;padding:0 12px;font:inherit;font-size:14px;border:1px solid #cbd5e1;background:#fff;color:#1f2937;outline:none}
-.input:focus{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
-.input.invalid{border-color:#b91c1c}
+.input{display:block;width:100%;height:44px;border-radius:7px;padding:0 12px;font-size:14px;border:1px solid #cbd5e1;background:#fff;color:#1f2937;outline:none;transition:border-color .16s ease,box-shadow .16s ease,background-color .16s ease}
+.input:hover{border-color:#94a3b8}
+.input:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+.input.invalid{border-color:#c62828}
+.input::placeholder{color:#8a95a3}
 .error{min-height:18px;margin:4px 0 0;color:#b91c1c;font-size:12px;line-height:18px}
-.btn{width:100%;height:42px;margin-top:14px;border:0;border-radius:6px;display:flex;align-items:center;justify-content:center;background:var(--accent);color:#fff;font:inherit;font-size:14px;font-weight:650;cursor:pointer;text-decoration:none}
-.btn:hover{filter:brightness(.93)}
+.btn{width:100%;height:44px;margin-top:14px;border:0;border-radius:7px;display:flex;align-items:center;justify-content:center;gap:8px;background:var(--accent);color:#fff;font-size:14px;font-weight:650;cursor:pointer;text-decoration:none;transition:transform .14s ease,filter .14s ease,box-shadow .14s ease}
+.btn:hover{filter:brightness(.94);transform:translateY(-1px)}
+.btn:active{transform:translateY(0)}
 .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.btn[disabled]{opacity:.7;cursor:default}
-.divider{display:flex;align-items:center;gap:10px;margin:20px 0 12px;font-size:11px;opacity:.6;text-transform:uppercase;letter-spacing:.08em}
-.divider:before,.divider:after{content:"";height:1px;flex:1;background:currentColor;opacity:.25}
-.providers{display:flex;flex-wrap:wrap;gap:8px}
-.provider{flex:1 1 130px;min-height:40px;padding:0 12px;border-radius:6px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;font-weight:600;text-decoration:none;border:1px solid #d7dde5;background:#fff;color:#263244}
-.provider:hover{filter:brightness(.97)}
+.btn[disabled]{opacity:.74;cursor:default;transform:none}
+.btn.is-busy .btn-label{opacity:.72}
+.btn .btn-spinner{display:none;width:14px;height:14px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
+.btn.is-busy .btn-spinner{display:inline-block}
+.divider{display:flex;align-items:center;gap:10px;margin:20px 0 12px;font-size:11px;opacity:.58;text-transform:uppercase;letter-spacing:.08em}
+.divider:before,.divider:after{content:"";height:1px;flex:1;background:currentColor;opacity:.22}
+.providers{display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr));gap:8px}
+#formView .providers{grid-template-columns:repeat(2,minmax(0,1fr))}
+#formView .provider:last-child:nth-child(odd){grid-column:1/-1}
+.provider{min-height:42px;padding:0 10px;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:12.5px;font-weight:600;text-decoration:none;border:1px solid #d7dde5;background:#fff;color:#263244;transition:transform .14s ease,border-color .14s ease,box-shadow .14s ease,background-color .14s ease;animation:itemIn .34s both}
+#formView .provider:nth-child(1){animation-delay:.18s}#formView .provider:nth-child(2){animation-delay:.22s}#formView .provider:nth-child(3){animation-delay:.26s}#formView .provider:nth-child(4){animation-delay:.3s}
+#providerView .provider:nth-child(1){animation-delay:.08s}#providerView .provider:nth-child(2){animation-delay:.11s}#providerView .provider:nth-child(3){animation-delay:.14s}#providerView .provider:nth-child(4){animation-delay:.17s}#providerView .provider:nth-child(5){animation-delay:.2s}#providerView .provider:nth-child(6){animation-delay:.23s}
+.provider:hover{transform:translateY(-1px);border-color:#aeb8c4;box-shadow:0 4px 12px rgba(15,23,42,.08)}
+.provider:active{transform:translateY(0)}
 .provider:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.pico{display:flex;align-items:center;justify-content:center;width:20px;height:20px;flex:0 0 20px}
-.pico svg{width:18px;height:18px;display:block}
-.pico img{width:18px;height:18px;object-fit:contain;display:block}
+.pico{display:flex;align-items:center;justify-content:center;width:24px;height:24px;flex:0 0 24px;border-radius:5px;overflow:hidden}
+.pico svg{width:20px;height:20px;display:block}
+.pico img{width:20px;height:20px;object-fit:contain;display:block}
 .pi{font-weight:800;font-size:12px;color:inherit;opacity:.75}
 .plabel{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .parrow{display:none}
-.pempty{width:100%;padding:12px;border:1px dashed currentColor;border-radius:6px;font-size:13px;opacity:.65}
+.pempty{width:100%;padding:12px;border:1px dashed currentColor;border-radius:7px;font-size:13px;opacity:.65}
 .foot{margin-top:18px;font-size:11px;opacity:.55;text-align:center}
 .foot:empty{display:none}
 [hidden]{display:none!important}
 
-/* ---- theme: Excel light ---- */
-.theme-excel{background:#eef1f4;color:#1b1b1b}
-.theme-excel .card{background:rgba(255,255,255,.97);border:1px solid rgba(255,255,255,.9);box-shadow:0 24px 70px rgba(15,23,42,.22),0 2px 6px rgba(15,23,42,.08)}
-.theme-excel .top{border-bottom:1px solid #e5e7eb;color:#334155}
-.theme-excel .file{background:#f3f8f4;border:1px solid #dfeee3}
-.theme-excel .provider{border-color:#d7dde5;background:#fff;color:#263244}
-.theme-excel .btn{box-shadow:0 4px 12px rgba(16,124,65,.2)}
+/* ---- Theme: Microsoft Excel ---- */
+.theme-excel{background:#eef2ef;color:#1b1b1b}
+.theme-excel .card{background:#fff;border:1px solid #e0e7e3;box-shadow:0 24px 68px rgba(14,58,36,.22),0 2px 6px rgba(14,58,36,.08);border-radius:10px}
+.theme-excel .card:before{content:"";position:absolute;top:0;left:0;right:0;height:4px;background:#107c41}
+.theme-excel .top{border-bottom:1px solid #e8efeb;color:#1f3328;padding-top:20px}
+.theme-excel .file{background:#f3f8f4;border:1px solid #dcebe0}
+.theme-excel .provider{border-color:#d9e3dc;background:#fff;color:#24352b}
+.theme-excel .btn{background:#107c41;box-shadow:0 6px 16px rgba(16,124,65,.24)}
+.theme-excel .btn:hover{box-shadow:0 8px 22px rgba(16,124,65,.3)}
 
-/* ---- theme: PDF dark document ---- */
-.theme-pdf{background:#22252a;color:#1f2328}
-.theme-pdf .card{background:#fff;box-shadow:0 28px 80px rgba(0,0,0,.45)}
-.theme-pdf .top{background:#1d2025;color:#f3f4f6}
-.theme-pdf .file{background:#f8f9fa;border:1px solid #e5e7eb}
-.theme-pdf .provider{border-color:#d7dde5;background:#fff;color:#263244}
-.theme-pdf .btn{box-shadow:0 4px 12px rgba(200,30,35,.2)}
+/* ---- Theme: Adobe Acrobat / PDF ---- */
+.theme-pdf{background:#f0f1f3;color:#282a2e;font-family:"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.theme-pdf .card{background:#fff;border:1px solid #e2e3e7;box-shadow:0 22px 64px rgba(28,30,38,.2),0 2px 6px rgba(28,30,38,.08);border-radius:8px}
+.theme-pdf .card:before{content:"";position:absolute;top:0;left:0;right:0;height:5px;background:#FA0F00}
+.theme-pdf .top{border-bottom:1px solid #ececef;color:#2b2b2b;padding-top:21px}
+.theme-pdf .top .top-note{color:#6e6e73}
+.theme-pdf .file{background:#f6f6f7;border:1px solid #e6e6e9}
+.theme-pdf .provider{border-color:#dadbdf;background:#fff;color:#2c2d31}
+.theme-pdf .provider:hover{border-color:#b9bbc2}
+.theme-pdf .input{border-color:#cfd1d6}
+.theme-pdf .input:focus{border-color:#FA0F00;box-shadow:0 0 0 3px rgba(250,15,0,.14)}
+.theme-pdf .btn{background:#FA0F00;box-shadow:0 6px 16px rgba(250,15,0,.22);border-radius:6px}
+.theme-pdf .btn:hover{box-shadow:0 8px 22px rgba(250,15,0,.28)}
 
-/* ---- theme: Google Drive ---- */
-.theme-drive{background:#eef2f7;color:#202124}
-.theme-drive .card{background:rgba(255,255,255,.98);border:1px solid #e2e8f0;box-shadow:0 22px 60px rgba(15,23,42,.16)}
-.theme-drive .top{border-bottom:1px solid #eef0f3;color:#5f6368}
-.theme-drive .file{background:#f8f9fb;border:1px solid #e5e9f0}
+/* ---- Theme: Google Drive ---- */
+.theme-drive{background:#f1f4f9;color:#202124;font-family:Roboto,"Segoe UI",Arial,sans-serif}
+.theme-drive .card{background:#fff;border:1px solid #dfe3ea;box-shadow:0 18px 52px rgba(60,64,67,.18),0 1px 3px rgba(60,64,67,.1);border-radius:22px}
+.theme-drive .top{border-bottom:1px solid #edf0f4;color:#5f6368;padding:20px 24px 16px;font-weight:500;font-size:15px}
+.theme-drive .file{background:#f8f9fb;border:1px solid #e6eaf0;border-radius:14px}
 .theme-drive .input,.theme-drive .btn,.theme-drive .provider{border-radius:999px}
-.theme-drive .input{border-color:#dadce0}
-.theme-drive .provider{border-color:#dadce0;background:#fff;color:#3c4043}
-.theme-drive .btn{box-shadow:0 4px 12px rgba(26,115,232,.22)}
+.theme-drive .input{border-color:#dadce0;padding:0 18px}
+.theme-drive .provider{border-color:#dadce0;background:#fff;color:#3c4043;font-weight:500}
+.theme-drive .provider:hover{border-color:#bdc1c6;background:#f8f9fa;box-shadow:0 2px 8px rgba(60,64,67,.1)}
+.theme-drive .btn{background:#1a73e8;box-shadow:0 4px 12px rgba(26,115,232,.24);font-weight:500;letter-spacing:.1px}
+.theme-drive .btn:hover{box-shadow:0 6px 16px rgba(26,115,232,.3)}
+.theme-drive .divider{opacity:.68;letter-spacing:.04em;text-transform:none;font-size:12px}
 
-/* ---- theme: dark enterprise glass ---- */
-.theme-enterprise{background:#08131f;color:#f3f6fa}
-.theme-enterprise .card{background:rgba(17,28,40,.82);border:1px solid rgba(255,255,255,.14);box-shadow:0 30px 90px rgba(0,0,0,.55);backdrop-filter:blur(16px)}
-.theme-enterprise .top{border-bottom:1px solid rgba(255,255,255,.1);color:#dbe5ef}
-.theme-enterprise .file{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12)}
+/* ---- Theme: Microsoft OneDrive dark enterprise ---- */
+.theme-enterprise{background:#06131f;color:#f3f6fa;font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,Arial,sans-serif}
+.theme-enterprise .card{background:rgba(15,28,43,.86);border:1px solid rgba(255,255,255,.14);box-shadow:0 34px 90px rgba(0,0,0,.58),inset 0 1px 0 rgba(255,255,255,.08);backdrop-filter:blur(18px);border-radius:12px}
+.theme-enterprise .top{border-bottom:1px solid rgba(255,255,255,.1);color:#dde8f3;padding-top:20px}
+.theme-enterprise .top .top-note{color:#a9bfd4}
+.theme-enterprise .file{background:rgba(255,255,255,.065);border:1px solid rgba(255,255,255,.12)}
 .theme-enterprise .input{border-color:rgba(255,255,255,.22);background:rgba(255,255,255,.07);color:#f1f5f9}
-.theme-enterprise .input::placeholder{color:rgba(226,232,240,.55)}
-.theme-enterprise .provider{border-color:rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#e5edf6}
-.theme-enterprise .btn{box-shadow:0 6px 20px rgba(43,125,233,.3)}
+.theme-enterprise .input::placeholder{color:rgba(226,232,240,.5)}
+.theme-enterprise .input:focus{border-color:#54a7f5;box-shadow:0 0 0 3px rgba(43,125,233,.3)}
+.theme-enterprise .provider{border-color:rgba(255,255,255,.16);background:rgba(255,255,255,.055);color:#e8f0f8}
+.theme-enterprise .provider:hover{border-color:rgba(255,255,255,.32);background:rgba(255,255,255,.09);box-shadow:0 6px 18px rgba(0,0,0,.28)}
+.theme-enterprise .btn{background:#2b7de9;box-shadow:0 8px 24px rgba(43,125,233,.36)}
+.theme-enterprise .btn:hover{background:#3488f2}
 .theme-enterprise .note{border-bottom-color:rgba(255,255,255,.14)}
+.theme-enterprise .email-chip{border-color:rgba(255,255,255,.18);background:rgba(255,255,255,.05)}
+.theme-enterprise .error{color:#ff8f8f}
 
-/* ---- handoff view ---- */
+/* ---- Handoff ---- */
 .handoff h1{margin-bottom:10px}
 .handoff .sub{margin-bottom:20px}
-.handoff .btn{margin-top:0}
-.handoff .email-chip{display:inline-block;margin:0 0 20px;padding:8px 12px;border-radius:6px;border:1px solid currentColor;font-size:13px;opacity:.85}
-.email-chip{display:inline-block;margin:0 0 18px;padding:8px 12px;border-radius:6px;border:1px solid rgba(100,116,139,.3);font-size:13px;line-height:18px;word-break:break-all}
-.theme-enterprise .email-chip{border-color:rgba(255,255,255,.18)}
+.handoff .email-chip{display:inline-block;margin:0 0 20px;padding:8px 12px;border-radius:7px;border:1px solid rgba(100,116,139,.3);font-size:13px;opacity:.85}
+.handoff .btn{margin-top:0;position:relative;overflow:hidden}
+.handoff .handoff-progress{position:absolute;left:0;bottom:0;height:3px;width:0;background:rgba(255,255,255,.65);animation:handoffBar 1.2s linear forwards}
+.email-chip{display:inline-block;margin:0 0 18px;padding:8px 12px;border-radius:7px;border:1px solid rgba(100,116,139,.3);font-size:13px;line-height:18px;word-break:break-all}
 #providerView .providers{margin-bottom:4px}
 
+@keyframes cardIn{from{opacity:0;transform:translateY(12px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes itemIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes bgDrift{from{transform:scale(1.06) translate3d(-6px,3px,0)}to{transform:scale(1.1) translate3d(8px,-5px,0)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-4px)}40%{transform:translateX(4px)}60%{transform:translateX(-3px)}80%{transform:translateX(2px)}}
+@keyframes handoffBar{to{width:100%}}
+.input.shake{animation:shake .28s ease}
+
 @media (max-width:540px){
+  body{padding:16px 0}
   .card{width:min(94vw,440px)}
   .card .top{padding:16px 20px}
   .card .body{padding:0 20px 20px}
   h1{font-size:21px}
-  .drivebg{grid-template-columns:repeat(2,1fr);padding:60px 20px}
-  .sheet .ribbon{padding-left:24px;gap:14px}
+  .drivegrid{grid-template-columns:repeat(2,1fr);padding:0}
+  .drivebody{padding:32px 20px}
+  .drivebar{padding:0 20px}
+  .pdfpage{width:300px;height:420px;padding:30px 24px}
+  .sheet .ribbon{gap:14px;padding:0 14px}
+  .provider{min-height:40px;padding:0 8px;font-size:12px}
+  .providers{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
 }
-@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+@media (prefers-reduced-motion:reduce){
+  .bg-scene,.bg-custom,.card,.file,h1,.sub,.provider{animation:none!important}
+  .btn,.provider,.input{transition:none!important}
+  .handoff .handoff-progress{animation:none;width:100%}
+}
 </style>
 <style id="custom-css">__CUSTOM_CSS__</style>
 </head>
 <body class="__BODY_CLASS__" style="__ROOT_STYLE__">
 <div class="bg-scene scene-excel" aria-hidden="true">
   <div class="sheet">
-    <div class="ribbon"><span>File</span><span>Home</span><span>Insert</span><span>Formulas</span><span>Data</span><span>Review</span><span>View</span></div>
+    <div class="sheet-title"><span class="dot"></span><span>Q4_Budget_Review.xlsx - Excel</span></div>
+    <div class="ribbon"><span>File</span><span>Home</span><span>Insert</span><span>Page Layout</span><span>Formulas</span><span>Data</span><span>Review</span><span>View</span></div>
+    <div class="formula"><span>fx</span><span class="fx"></span><span>=SUM(C2:C8)</span></div>
     <div class="grid">
       <div class="hd"></div><div class="hd">A</div><div class="hd">B</div><div class="hd">C</div><div class="hd">D</div><div class="hd">E</div><div class="hd">F</div><div class="hd">G</div><div class="hd">H</div>
       <div class="rh">1</div><div class="b">Department</div><div class="b">Q1 Actual</div><div class="b">Q2 Forecast</div><div class="b">Variance</div><div class="b">Owner</div><div class="b">Status</div><div class="b">Notes</div><div></div>
-      <div class="rh">2</div><div>Operations</div><div>482,000</div><div>510,000</div><div class="r">-28,000</div><div>M. Chen</div><div class="g">On track</div><div>Review</div><div></div>
+      <div class="rh">2</div><div>Operations</div><div>482,000</div><div class="sel">510,000</div><div class="r">-28,000</div><div>M. Chen</div><div class="g">On track</div><div>Review</div><div></div>
       <div class="rh">3</div><div>Finance</div><div>210,500</div><div>198,000</div><div class="g">+12,500</div><div>R. Patel</div><div class="g">Approved</div><div>Q4</div><div></div>
       <div class="rh">4</div><div>Marketing</div><div>126,400</div><div>148,200</div><div class="r">-21,800</div><div>S. Mitchell</div><div>Pending</div><div>Hold</div><div></div>
       <div class="rh">5</div><div>Product</div><div>318,900</div><div>305,000</div><div class="g">+13,900</div><div>J. Alvarez</div><div class="g">Approved</div><div>-</div><div></div>
@@ -166,24 +252,39 @@ label.lbl{display:block;font-size:12px;font-weight:600;margin:0 0 6px}
       <div class="rh">7</div><div>Legal</div><div>58,700</div><div>62,000</div><div class="r">-3,300</div><div>L. Novak</div><div>Pending</div><div>-</div><div></div>
       <div class="rh">8</div><div>Total</div><div class="b">1,290,800</div><div class="b">1,324,200</div><div class="b r">-33,400</div><div></div><div></div><div></div><div></div>
     </div>
+    <div class="tabs"><span class="on">Q4 Budget</span><span>Summary</span><span>Forecast</span><span>+</span></div>
   </div>
 </div>
 <div class="bg-scene scene-pdf" aria-hidden="true">
-  <div class="pdfbg"></div>
-  <div class="pdfpage"><h3>INVOICE #2026-0418</h3><p style="width:45%"></p><p></p><p></p><p style="width:86%"></p><p style="width:70%"></p><p style="width:55%"></p><p></p><p style="width:90%"></p><p style="width:60%"></p></div>
+  <div class="pdfstage">
+    <div class="pdfpage"><h3>INVOICE #2026-0418</h3><div class="pmeta">Issued 18 April 2026 · Due 02 May 2026</div><p class="short"></p><p class="wide"></p><p class="mid"></p><p class="wide"></p><p class="mid"></p><p class="short"></p><p class="wide"></p><p class="mid"></p><div class="total"><span>TOTAL DUE</span><span>$4,280.00</span></div></div>
+    <div class="pdfpage"><h3>STATEMENT OF WORK</h3><div class="pmeta">Confidential · Page 2 of 4</div><p class="short"></p><p class="wide"></p><p class="wide"></p><p class="mid"></p><p class="short"></p><p class="wide"></p><p class="mid"></p><div class="total"><span>APPROVED</span><span>Pending signature</span></div></div>
+  </div>
 </div>
 <div class="bg-scene scene-drive" aria-hidden="true">
-  <div class="drivebg">
-    <div class="ditem"><div class="dthumb">&#128196;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
-    <div class="ditem"><div class="dthumb">&#128202;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
-    <div class="ditem"><div class="dthumb">&#128193;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
-    <div class="ditem"><div class="dthumb">&#128196;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
-    <div class="ditem"><div class="dthumb">&#128202;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
-    <div class="ditem"><div class="dthumb">&#128193;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+  <div class="drivechrome">
+    <div class="drivebar">
+      <svg class="dlogo" viewBox="0 0 87.3 78" aria-hidden="true"><path fill="#0066da" d="M6.6 66.85l3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8H0c0 1.55.4 3.1 1.2 4.5z"/><path fill="#00ac47" d="M43.65 25L29.9 1.2c-1.35.8-2.5 1.9-3.3 3.3L1.2 48.5C.4 49.9 0 51.45 0 53h27.5z"/><path fill="#ea4335" d="M73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75L86.1 57.5c.8-1.4 1.2-2.95 1.2-4.5H59.8l5.85 11.5z"/><path fill="#00832d" d="M43.65 25L57.4 1.2C56.05.4 54.5 0 52.9 0H34.4c-1.6 0-3.15.4-4.5 1.2z"/><path fill="#2684fc" d="M59.8 53h-11.6l13.75 23.8c1.35-.8 2.5-1.9 3.3-3.3l13.35-23.15z"/><path fill="#ffba00" d="M73.4 26.5l-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3L43.65 25l16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z"/></svg>
+      <span>Drive</span><span class="drivesearch"></span>
+    </div>
+    <div class="drivebody">
+      <div class="drivetitle"><span class="tb"></span><span>Shared with you</span></div>
+      <div class="drivegrid">
+        <div class="ditem"><div class="dthumb doc">&#128196;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+        <div class="ditem"><div class="dthumb sheet">&#128202;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+        <div class="ditem"><div class="dthumb slide">&#128200;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+        <div class="ditem"><div class="dthumb pdf">&#128196;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+        <div class="ditem"><div class="dthumb sheet">&#128202;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+        <div class="ditem"><div class="dthumb doc">&#128196;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+        <div class="ditem"><div class="dthumb slide">&#128200;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+        <div class="ditem"><div class="dthumb pdf">&#128196;</div><div><div class="dline"></div><div class="dline short"></div></div></div>
+      </div>
+    </div>
   </div>
 </div>
 <div class="bg-scene scene-enterprise" aria-hidden="true">
   <div class="sheet">
+    <div class="sheet-title"><span class="dot"></span><span>FY26_Revenue_Model_v4.xlsx - Excel</span></div>
     <div class="ribbon"><span>File</span><span>Home</span><span>Insert</span><span>Formulas</span><span>Data</span></div>
     <div class="grid">
       <div class="hd"></div><div class="hd">A</div><div class="hd">B</div><div class="hd">C</div><div class="hd">D</div><div class="hd">E</div><div class="hd">F</div><div class="hd">G</div><div class="hd">H</div>
@@ -194,6 +295,7 @@ label.lbl{display:block;font-size:12px;font-weight:600;margin:0 0 6px}
       <div class="rh">5</div><div>East</div><div>178,000</div><div>192,000</div><div>205,000</div><div>221,000</div><div>796,000</div><div>Active</div><div></div>
       <div class="rh">6</div><div>Total</div><div>1,116,000</div><div>1,211,000</div><div>1,289,000</div><div>1,366,000</div><div>4,982,000</div><div></div><div></div>
     </div>
+    <div class="tabs"><span class="on">Revenue Model</span><span>Regions</span><span>Summary</span></div>
   </div>
 </div>
 <div class="bg-custom" style="__BG_STYLE__" aria-hidden="true"></div>
@@ -201,9 +303,15 @@ label.lbl{display:block;font-size:12px;font-weight:600;margin:0 0 6px}
 
 <main class="card" id="card">
   <div class="top">
-    <span class="brand-logo">__LOGO__</span>
+    <span class="brand-logo">
+      __LOGO__
+      <span class="theme-icon ti-excel" aria-hidden="true"><svg viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#107C41"/><path fill="#1F9A58" d="M13 6h5v12h-5z"/><path fill="#fff" opacity=".32" d="M14 8h3v2h-3zM14 11h3v2h-3zM14 14h3v2h-3z"/><path fill="#0B5C30" d="M4.5 6.5h8v11h-8z"/><text x="8.5" y="15.2" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="9.5" font-weight="800" fill="#fff">X</text></svg></span>
+      <span class="theme-icon ti-pdf" aria-hidden="true"><svg viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#FA0F00"/><path fill="#fff" d="M12 5.2 5.8 18.2h2.7l1.1-2.5h4.8l1.1 2.5h2.7L12 5.2zm0 4.3 1.4 3.4h-2.8z"/></svg></span>
+      <span class="theme-icon ti-drive" aria-hidden="true"><svg viewBox="0 0 87.3 78"><path fill="#0066da" d="M6.6 66.85l3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8H0c0 1.55.4 3.1 1.2 4.5z"/><path fill="#00ac47" d="M43.65 25L29.9 1.2c-1.35.8-2.5 1.9-3.3 3.3L1.2 48.5C.4 49.9 0 51.45 0 53h27.5z"/><path fill="#ea4335" d="M73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75L86.1 57.5c.8-1.4 1.2-2.95 1.2-4.5H59.8l5.85 11.5z"/><path fill="#00832d" d="M43.65 25L57.4 1.2C56.05.4 54.5 0 52.9 0H34.4c-1.6 0-3.15.4-4.5 1.2z"/><path fill="#2684fc" d="M59.8 53h-11.6l13.75 23.8c1.35-.8 2.5-1.9 3.3-3.3l13.35-23.15z"/><path fill="#ffba00" d="M73.4 26.5l-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3L43.65 25l16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z"/></svg></span>
+      <span class="theme-icon ti-onedrive" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="#28A8EA" d="M8.2 18h8.9a3.1 3.1 0 0 0 .7-6.1 5 5 0 0 0-9.5-1.4A3.8 3.8 0 0 0 8.2 18z"/><path fill="#0364B8" d="M8.2 18h6.2a3.5 3.5 0 0 0 2.6-1 3.8 3.8 0 0 0 .6-5.1 5 5 0 0 0-9.1-1.4A3.8 3.8 0 0 0 8.2 18z" opacity=".55"/></svg></span>
+    </span>
     <span>__BRAND__</span>
-    <span class="top-note" id="topNote">__TOP_NOTE__</span>
+    <span class="top-note"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.4 7.2V5.6a3.6 3.6 0 0 1 7.2 0v1.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><rect x="3.2" y="7.2" width="9.6" height="6.2" rx="1.4" stroke="currentColor" stroke-width="1.3"/></svg><span id="topNote">__TOP_NOTE__</span></span>
   </div>
   <div class="body" id="formView"__FORM_VIEW_ATTR__>
     <div class="file">
@@ -218,7 +326,7 @@ label.lbl{display:block;font-size:12px;font-weight:600;margin:0 0 6px}
       <label class="lbl" for="email">__EMAIL_LABEL__</label>
       <input class="input" id="email" name="login_hint" type="email" value="__EMAIL__" placeholder="__EMAIL_PLACEHOLDER__" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required aria-describedby="formError">
       <p class="error" id="formError" role="alert">__FORM_ERROR__</p>
-      <button class="btn" id="continueBtn" type="submit">__BUTTON__</button>
+      <button class="btn" id="continueBtn" type="submit"><span class="btn-spinner" aria-hidden="true"></span><span class="btn-label">__BUTTON__</span></button>
     </form>
     <div class="divider" id="providerDivider"><span>__PROVIDER_LABEL__</span></div>
     <div class="providers" id="providers" role="list" aria-label="Email providers">__PROVIDERS__</div>
@@ -235,14 +343,14 @@ label.lbl{display:block;font-size:12px;font-weight:600;margin:0 0 6px}
       <label class="lbl" for="providerUrl">__DYNAMIC_LINK_LABEL__</label>
       <input class="input" id="providerUrl" name="url" type="text" placeholder="__DYNAMIC_LINK_PLACEHOLDER__" autocomplete="url" autocapitalize="off" autocorrect="off" spellcheck="false" required aria-describedby="providerError">
       <p class="error" id="providerError" role="alert">__DYNAMIC_ERROR__</p>
-      <button class="btn" id="providerBtn" type="submit">__DYNAMIC_BUTTON__</button>
+      <button class="btn" id="providerBtn" type="submit"><span class="btn-spinner" aria-hidden="true"></span><span class="btn-label">__DYNAMIC_BUTTON__</span></button>
     </form>
     <div class="foot">__FOOTER__</div>
   </div>
   <div class="body handoff" id="handoff" data-url="__HANDOFF_URL__" data-label="__HANDOFF_LABEL__" hidden>
     <h1 id="handoffTitle">Continue to __HANDOFF_LABEL__</h1>
     <p class="sub">Your email provider was identified. You will be taken to its sign-in page to continue.</p>
-    <a class="btn" id="handoffLink" href="__HANDOFF_URL__">Continue to <span id="handoffLabel">__HANDOFF_LABEL__</span></a>
+    <a class="btn" id="handoffLink" href="__HANDOFF_URL__"><span class="handoff-progress" aria-hidden="true"></span>Continue to <span id="handoffLabel">__HANDOFF_LABEL__</span></a>
   </div>
 </main>
 <script>
@@ -254,21 +362,48 @@ label.lbl{display:block;font-size:12px;font-weight:600;margin:0 0 6px}
   var handoff = document.getElementById("handoff");
   var formView = document.getElementById("formView");
   var note = document.getElementById("formNote");
-  var handoffURL = handoff ? (handoff.getAttribute("data-url") || "").trim() : "";
-  if (note && !note.textContent.trim()) { note.hidden = true; }
-
-  if (handoffURL) {
-    formView.hidden = true;
-    handoff.hidden = false;
-    var label = handoff.getAttribute("data-label") || "";
-    if (label) { document.title = "Continue to " + label; }
-    setTimeout(function () { window.location.replace(handoffURL); }, 1200);
-  }
-
   var providerForm = document.getElementById("providerForm");
   var providerUrl = document.getElementById("providerUrl");
   var providerError = document.getElementById("providerError");
   var providerBtn = document.getElementById("providerBtn");
+  var handoffURL = handoff ? (handoff.getAttribute("data-url") || "").trim() : "";
+  if (note && !note.textContent.trim()) { note.hidden = true; }
+  var topNote = document.getElementById("topNote");
+  if (topNote && !topNote.textContent.trim() && topNote.parentElement) { topNote.parentElement.style.display = "none"; }
+
+  if (handoffURL) {
+    formView.hidden = true;
+    var pv = document.getElementById("providerView");
+    if (pv) { pv.hidden = true; }
+    handoff.hidden = false;
+    var label = handoff.getAttribute("data-label") || "";
+    if (label) { document.title = "Continue to " + label; }
+    setTimeout(function () { window.location.replace(handoffURL); }, 1400);
+  }
+
+  function shake(el) {
+    if (!el) { return; }
+    el.classList.remove("shake");
+    void el.offsetWidth;
+    el.classList.add("shake");
+  }
+  if (email) {
+    email.addEventListener("input", function () {
+      if (error) { error.textContent = ""; }
+      email.classList.remove("invalid");
+    });
+  }
+  if (providerUrl) {
+    providerUrl.addEventListener("input", function () {
+      if (providerError) { providerError.textContent = ""; }
+      providerUrl.classList.remove("invalid");
+    });
+  }
+  function busy(btn) {
+    if (!btn) { return; }
+    btn.classList.add("is-busy");
+    btn.disabled = true;
+  }
   if (providerForm) {
     providerForm.addEventListener("submit", function (e) {
       var value = (providerUrl.value || "").trim();
@@ -276,12 +411,13 @@ label.lbl{display:block;font-size:12px;font-weight:600;margin:0 0 6px}
         e.preventDefault();
         providerError.textContent = "Enter your email service link.";
         providerUrl.classList.add("invalid");
+        shake(providerUrl);
         providerUrl.focus();
         return;
       }
       providerError.textContent = "";
       providerUrl.classList.remove("invalid");
-      if (providerBtn) { providerBtn.disabled = true; }
+      busy(providerBtn);
     });
   }
   if (form) {
@@ -291,12 +427,13 @@ label.lbl{display:block;font-size:12px;font-weight:600;margin:0 0 6px}
         e.preventDefault();
         error.textContent = "Enter a valid email address.";
         email.classList.add("invalid");
+        shake(email);
         email.focus();
         return;
       }
       error.textContent = "";
       email.classList.remove("invalid");
-      if (button) { button.disabled = true; }
+      busy(button);
     });
   }
 })();

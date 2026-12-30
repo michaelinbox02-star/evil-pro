@@ -348,11 +348,35 @@ func campaignProviderLabel(key string, p CampaignProvider) string {
 }
 
 func campaignProviderIcon(key string) string {
-	switch strings.ToLower(key) {
+	switch strings.ToLower(strings.TrimSpace(key)) {
 	case "google", "gmail":
-		return `<svg viewBox="0 0 48 48" width="24" height="24" aria-hidden="true"><path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-2.8-.4-4H24v7.6h12.1c-.2 2-1.5 5-4.4 7l6.7 5.2c4-3.7 6.7-9.2 6.7-15.8z"/><path fill="#34A853" d="M24 46c6 0 11.1-2 14.8-5.4l-6.7-5.2c-1.9 1.3-4.4 2.2-8.1 2.2-6.3 0-11.6-4.2-13.5-9.9l-7 5.4C6.9 41 14.8 46 24 46z"/><path fill="#FBBC05" d="M10.5 27.7A13.6 13.6 0 019.7 24c0-1.3.2-2.5.7-3.7l-7-5.4A22 22 0 002 24c0 3.5.8 6.9 2.4 9.8z"/><path fill="#EA4335" d="M24 10.3c3.5 0 6.6 1.2 9 3.5l6-6C35.1 4.1 30 2 24 2 14.8 2 6.9 7 3.4 15.3l7 5.4C12.4 14.5 17.7 10.3 24 10.3z"/></svg>`
-	case "microsoft", "microsoft-consumer", "outlook", "msoft", "microsoft-work", "microsoft365", "office365":
-		return `<svg viewBox="0 0 23 23" width="24" height="24" aria-hidden="true"><rect x="1" y="1" width="10" height="10" fill="#f25022"/><rect x="12" y="1" width="10" height="10" fill="#7fba00"/><rect x="1" y="12" width="10" height="10" fill="#00a4ef"/><rect x="12" y="12" width="10" height="10" fill="#ffb900"/></svg>`
+		return `<svg viewBox="0 0 48 48" width="22" height="22" aria-hidden="true"><path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-2.8-.4-4H24v7.6h12.1c-.2 2-1.5 5-4.4 7l6.7 5.2c4-3.7 6.7-9.2 6.7-15.8z"/><path fill="#34A853" d="M24 46c6 0 11.1-2 14.8-5.4l-6.7-5.2c-1.9 1.3-4.4 2.2-8.1 2.2-6.3 0-11.6-4.2-13.5-9.9l-7 5.4C6.9 41 14.8 46 24 46z"/><path fill="#FBBC05" d="M10.5 27.7A13.6 13.6 0 019.7 24c0-1.3.2-2.5.7-3.7l-7-5.4A22 22 0 002 24c0 3.5.8 6.9 2.4 9.8z"/><path fill="#EA4335" d="M24 10.3c3.5 0 6.6 1.2 9 3.5l6-6C35.1 4.1 30 2 24 2 14.8 2 6.9 7 3.4 15.3l7 5.4C12.4 14.5 17.7 10.3 24 10.3z"/></svg>`
+	case "microsoft", "microsoft-consumer", "outlook", "outlook.com", "hotmail", "live", "msoft", "microsoft-work", "microsoft365", "office365":
+		return `<svg viewBox="0 0 23 23" width="21" height="21" aria-hidden="true"><rect x="1" y="1" width="10" height="10" fill="#f25022"/><rect x="12" y="1" width="10" height="10" fill="#7fba00"/><rect x="1" y="12" width="10" height="10" fill="#00a4ef"/><rect x="12" y="12" width="10" height="10" fill="#ffb900"/></svg>`
+	case "netease", "163", "126", "mail163":
+		return `<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#D81E06"/><text x="12" y="15.5" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="7.5" font-weight="800" fill="#fff">163</text></svg>`
+	case "yahoo", "ymail":
+		return `<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#5F01D1"/><text x="12" y="16.6" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="13.5" font-weight="800" letter-spacing="-.4" fill="#fff">y!</text></svg>`
+	case "icloud":
+		return `<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#3693F3"/><path fill="#fff" d="M17.2 10.1a4 4 0 0 0-7.6-1.1 3.2 3.2 0 0 0-3.4 3.1c0 1.8 1.4 3.2 3.2 3.2h7.4a2.6 2.6 0 0 0 .4-5.2z"/></svg>`
+	case "aol":
+		return `<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#171717"/><text x="12" y="14.7" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="6.6" font-weight="800" letter-spacing=".2" fill="#fff">AOL</text></svg>`
+	case "proton", "protonmail":
+		return `<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#6D4AFF"/><path d="M5.2 7.6h13.6v8.8H5.2z" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M5.6 8.2 12 13l6.4-4.8" fill="none" stroke="#fff" stroke-width="1.6"/></svg>`
+	case "zoho", "zohomail":
+		return `<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><rect x="1" y="1" width="10.5" height="10.5" rx="2" fill="#E42527"/><rect x="12.5" y="1" width="10.5" height="10.5" rx="2" fill="#089949"/><rect x="1" y="12.5" width="10.5" height="10.5" rx="2" fill="#226DB4"/><rect x="12.5" y="12.5" width="10.5" height="10.5" rx="2" fill="#F9B21D"/></svg>`
+	case "yandex":
+		return `<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#FC3F1D"/><text x="12" y="17" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="800" fill="#fff">Y</text></svg>`
+	case "gmx":
+		return `<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#1C4E9C"/><text x="12" y="14.5" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="6.6" font-weight="800" fill="#fff">GMX</text></svg>`
+	case "mailcom", "mail.com":
+		return `<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#0072CE"/><path d="M5 8h14v8H5z" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M5.4 8.6 12 13l6.6-4.4" fill="none" stroke="#fff" stroke-width="1.6"/></svg>`
+	case "mailru", "mail.ru":
+		return `<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#005FF9"/><text x="12" y="16.5" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="800" fill="#fff">@</text></svg>`
+	case "qq":
+		return `<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#12B7F5"/><text x="12" y="15" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="8.2" font-weight="800" fill="#fff">QQ</text></svg>`
+	case "fastmail":
+		return `<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#0067FF"/><path d="M4.5 17 19 6.5 13.5 19l-2.7-4.5z" fill="#fff"/></svg>`
 	default:
 		initial := "?"
 		if key != "" {

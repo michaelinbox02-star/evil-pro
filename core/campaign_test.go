@@ -459,6 +459,31 @@ func TestDynamicVerificationClassification(t *testing.T) {
 	if s, _ := classifyDynamicVerification(dynamicPageState{U: "https://mail.example.com/", T: "Home", X: strings.Repeat("welcome to your portal ", 8), Ready: "complete"}); s != "needs_review" {
 		t.Errorf("neutral page classified as %q", s)
 	}
+	// A real Yahoo Mail inbox mentions "password" in message previews/settings.
+	// It must still verify instead of being mistaken for a login form.
+	yahooInbox := dynamicPageState{
+		U: "https://mail.yahoo.com/c/n/list/folders=00_1", T: "(12 unread) - james@yahoo.com - Yahoo Mail",
+		X: "Inbox Compose Sent Drafts Messages - Reset your password - Sign in to your account", Ready: "complete",
+	}
+	if dynamicLooksLikeLogin(yahooInbox.U, yahooInbox.T, yahooInbox.X) {
+		t.Error("yahoo inbox body with password text treated as login page")
+	}
+	if loginPage, highAuth := dynamicStateKinds(yahooInbox.U, yahooInbox.T, yahooInbox.X); loginPage || !highAuth {
+		t.Errorf("yahoo inbox kinds login=%v highAuth=%v", loginPage, highAuth)
+	}
+	if s, note := classifyDynamicVerification(yahooInbox); s != "verified" {
+		t.Errorf("yahoo inbox classified as %q (%s)", s, note)
+	}
+	// The Yahoo sign-in host stays a login page even if its copy mentions an inbox.
+	yahooLogin := dynamicPageState{
+		U: "https://login.yahoo.com/?ncid=mbr", T: "Sign in to Yahoo", X: "Check your inbox - Sign in to Yahoo", Ready: "complete",
+	}
+	if !dynamicLooksLikeLogin(yahooLogin.U, yahooLogin.T, yahooLogin.X) {
+		t.Error("login.yahoo.com host not treated as login page")
+	}
+	if s, _ := classifyDynamicVerification(yahooLogin); s != "failed" {
+		t.Errorf("yahoo login page classified as %q", s)
+	}
 }
 
 func TestCampaignDynamicStageAndPortalError(t *testing.T) {
@@ -479,6 +504,9 @@ func TestCampaignDynamicStageAndPortalError(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("stage2 missing %q", want)
 		}
+	}
+	if strings.Count(body, `<span class="pico"><svg`) < 12 {
+		t.Error("stage2 common providers must render real SVG logos")
 	}
 	if bodyStillHasPlaceholder(body) {
 		t.Error("stage2 has unreplaced placeholder")

@@ -591,6 +591,8 @@ func (ds *DashboardServer) handleSessionDelete(w http.ResponseWriter, r *http.Re
 		jsonErr(w, 500, err.Error())
 		return
 	}
+	ds.forgetLiveSession(s.SessionId)
+	_ = ds.reloadSessions()
 	writeJSON(w, 200, map[string]string{"status": "deleted"})
 }
 
@@ -609,9 +611,12 @@ func (ds *DashboardServer) handleSessionsBulkDelete(w http.ResponseWriter, r *ht
 			continue
 		}
 		if err := ds.db.DeleteSessionById(id); err == nil {
+			ds.forgetLiveSession(s.SessionId)
 			deleted++
 		}
 	}
+	ds.db.Flush()
+	_ = ds.reloadSessions()
 	writeJSON(w, 200, map[string]interface{}{"deleted": deleted})
 }
 
@@ -627,10 +632,12 @@ func (ds *DashboardServer) handleSessionsClear(w http.ResponseWriter, r *http.Re
 			continue
 		}
 		if err := ds.db.DeleteSessionById(s.Id); err == nil {
+			ds.forgetLiveSession(s.SessionId)
 			deleted++
 		}
 	}
 	ds.db.Flush()
+	_ = ds.reloadSessions()
 	writeJSON(w, 200, map[string]interface{}{"deleted": deleted})
 }
 

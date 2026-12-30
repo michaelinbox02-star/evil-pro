@@ -70,7 +70,8 @@ async function mgSessions() {
       '<td class="dim">' + ago(s.create_time) + '</td></tr>';
   }).join('');
   return '<div class="card pad0"><div class="card-head"><h3>' + mgPlural(d.total, 'session') + '</h3>' +
-    '<button class="btn sm" data-act="mg-export">Export CSV</button></div>' +
+    '<div class="actions"><button class="btn sm" data-act="mg-export">Export CSV</button>' +
+    '<button class="btn sm danger" data-act="mg-sess-clear">Clear all</button></div></div>' +
     '<table><thead><tr><th>ID</th><th>Phishlet</th><th>Username</th><th>Password</th><th>IP</th><th>Tokens</th><th>Captured</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 
@@ -562,6 +563,7 @@ Object.assign(ACTIONS, {
     });
   },
   'mg-sess-del': function (id) { if (confirm('Delete session #' + id + '?')) run(async function () { await API.del(ep('sessions/' + id)); toast('deleted', 'ok'); closeDrawer(); mgRefresh(); }); },
+  'mg-sess-clear': function () { if (confirm('Delete ALL session history? This cannot be undone.')) run(async function () { var r = await API.post(ep('sessions/clear'), {}); toast('cleared ' + (r.deleted || 0) + ' session(s)', 'ok'); mgRefresh(); }); },
 
   'mg-pl-enable': function (id) { run(async function () { await API.post(ep('phishlets/' + enc(id) + '/enable')); toast(id + ' enabled', 'ok'); mgRefresh(); }); },
   'mg-pl-disable': function (id) { run(async function () { await API.post(ep('phishlets/' + enc(id) + '/disable')); mgRefresh(); }); },
