@@ -81,10 +81,14 @@ func TestBitmShellServed(t *testing.T) {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"/__bitm/ws", "<canvas", "sessionStorage", "navigationKind()", "tokenKey", "otpField()", `kind: "code"`} {
+	for _, want := range []string{"/__bitm/ws", "<canvas", "sessionStorage", "navigationKind()", "tokenKey", "otpField()", `kind: "code"`,
+		"Just a moment...", "Performing security verification", "Ray ID:", "This website uses a security service to protect against malicious bots."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("shell is missing %q", want)
 		}
+	}
+	if strings.Contains(body, "Loading&hellip;") || strings.Contains(body, "id=\"__sp\"") {
+		t.Error("shell must not show the old white loading spinner")
 	}
 	if strings.Contains(body, "/__bitm/preview") {
 		t.Error("shell must not paint the shared global preview (previous victim's page)")

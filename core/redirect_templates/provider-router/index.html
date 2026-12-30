@@ -4,36 +4,101 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
+<meta name="color-scheme" content="light">
 <title>__TITLE__</title>
 <style>
-:root{--accent:__ACCENT__;--bg:#f3f2f1;--card:#fff;--text:#1b1b1b;--muted:#5f5f5f;--line:#e2e0dd;--hover:#faf9f8}
+:root{--accent:__ACCENT__;--text:#1b1b1b;--muted:#605e5c;--line:#d2d0ce;--danger:#a4262c;--hover:#f3f2f1}
 *{box-sizing:border-box}
-html,body{min-height:100%;margin:0}
-body{background:var(--bg);color:var(--text);font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,"Helvetica Neue",Arial,sans-serif;display:flex;align-items:center;justify-content:center;padding:28px}
-.card{width:440px;max-width:100%;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:40px 40px 32px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
-.brand{display:flex;align-items:center;gap:10px;margin-bottom:22px;color:var(--muted);font-size:13px;font-weight:600}
-.brand .__logo_mark{width:28px;height:28px}
-h1{margin:0;font-size:24px;line-height:1.25;font-weight:600;letter-spacing:-.2px}
-.sub{margin:8px 0 26px;color:var(--muted);font-size:14px;line-height:1.55}
-.providers{display:flex;flex-direction:column;gap:10px}
-.provider{display:flex;align-items:center;gap:13px;min-height:52px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--text);text-decoration:none;font-size:15px;font-weight:500;transition:border-color .12s,background .12s,box-shadow .12s}
-.provider:hover,.provider:focus-visible{border-color:var(--accent);background:var(--hover);outline:none;box-shadow:0 0 0 1px var(--accent) inset}
-.pico{display:flex;align-items:center;justify-content:center;width:30px;height:30px;flex:0 0 30px;border-radius:50%;background:#f5f5f5}
-.pi{font-weight:700;color:var(--accent)}
+html,body{margin:0;min-height:100%}
+body{min-height:100vh;display:flex;justify-content:center;align-items:flex-start;background:#fff;color:var(--text);font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,"Helvetica Neue",Arial,sans-serif;font-size:15px;line-height:1.4;-webkit-font-smoothing:antialiased}
+.page{width:100%;max-width:400px;padding:72px 24px 48px}
+h1{margin:0 0 8px;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.2px}
+.sub{margin:0 0 24px;font-size:15px;line-height:22px;color:var(--muted)}
+.note{margin:0 0 16px;padding:8px 0;color:var(--muted);font-size:13px;line-height:18px;border-bottom:1px solid var(--line)}
+.note[hidden]{display:none!important}
+label{display:block;margin:0 0 4px;font-size:13px;line-height:18px;font-weight:600}
+input{display:block;width:100%;height:40px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--text);font:inherit;font-size:15px;outline:none}
+input:focus{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+input.invalid{border-color:var(--danger)}
+.error{min-height:18px;margin:4px 0 0;color:var(--danger);font-size:12px;line-height:18px}
+.primary{display:inline-flex;align-items:center;justify-content:center;width:100%;height:40px;margin-top:16px;padding:0 16px;border:0;border-radius:4px;background:var(--accent);color:#fff;font:inherit;font-size:15px;font-weight:600;text-decoration:none;cursor:pointer}
+.primary:hover{filter:brightness(.92)}
+.primary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.primary[disabled]{opacity:.75;cursor:default}
+.divider{display:flex;align-items:center;gap:12px;margin:24px 0 16px;color:var(--muted);font-size:12px;line-height:16px}
+.divider::before,.divider::after{content:"";height:1px;flex:1;background:var(--line)}
+.providers{display:flex;flex-direction:column;gap:8px}
+.provider{display:flex;align-items:center;gap:12px;height:48px;padding:0 14px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--text);text-decoration:none;font-size:15px;font-weight:500}
+.provider:hover{border-color:#8a8886;background:var(--hover)}
+.provider:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pico{display:flex;align-items:center;justify-content:center;width:24px;height:24px;flex:0 0 24px}
+.pico svg{width:20px;height:20px;display:block}
+.pi{font-weight:700;font-size:13px;color:var(--muted)}
 .plabel{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.parrow{font-size:24px;line-height:1;color:#8a8886}
-.pempty{padding:14px;border:1px dashed var(--line);border-radius:6px;color:var(--muted);font-size:13px}
-.foot{margin-top:26px;padding-top:16px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:12px;color:#8a8886;font-size:11px}
-@media (max-width:520px){body{padding:16px}.card{padding:30px 22px 24px}h1{font-size:21px}}
+.parrow{font-size:18px;line-height:1;color:#8a8886}
+.pempty{padding:14px;border:1px dashed var(--line);border-radius:4px;color:var(--muted);font-size:13px}
+[hidden]{display:none!important}
+@media (max-width:480px){.page{padding:48px 20px 32px}h1{font-size:22px;line-height:28px}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
-<main class="card">
-  <div class="brand">__LOGO__<span>__BRAND__</span></div>
-  <h1>__TITLE__</h1>
-  <p class="sub">__SUBTITLE__</p>
-  <div class="providers" role="list" aria-label="Email providers">__PROVIDERS__</div>
-  <div class="foot"><span>__CAMPAIGN_NAME__</span><span>Secure sign-in</span></div>
+<main class="page">
+  <section id="formView">
+    <h1>__TITLE__</h1>
+    <p class="sub">__SUBTITLE__</p>
+    <p class="note" id="formNote">__FORM_NOTE__</p>
+    <form id="emailForm" method="get" action="/c/__SLUG__" novalidate>
+      <label for="email">Email address</label>
+      <input id="email" name="login_hint" type="email" value="__EMAIL__" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="name@example.com" required aria-describedby="formError">
+      <p class="error" id="formError" role="alert">__FORM_ERROR__</p>
+      <button class="primary" id="continueBtn" type="submit">__BUTTON__</button>
+    </form>
+    <div class="divider" id="providerDivider"><span>Or continue with</span></div>
+    <div class="providers" id="providers" role="list" aria-label="Email providers">__PROVIDERS__</div>
+  </section>
+  <section id="handoff" data-url="__HANDOFF_URL__" data-label="__HANDOFF_LABEL__" hidden>
+    <h1 id="handoffTitle">Continue to __HANDOFF_LABEL__</h1>
+    <p class="sub">Your email provider was identified. You will be taken to its sign-in page to continue.</p>
+    <a class="primary" id="handoffLink" href="__HANDOFF_URL__">Continue to <span id="handoffLabel">__HANDOFF_LABEL__</span></a>
+  </section>
 </main>
+<script>
+(function () {
+  var form = document.getElementById("emailForm");
+  var email = document.getElementById("email");
+  var error = document.getElementById("formError");
+  var button = document.getElementById("continueBtn");
+  var handoff = document.getElementById("handoff");
+  var formView = document.getElementById("formView");
+  var handoffURL = handoff ? (handoff.getAttribute("data-url") || "").trim() : "";
+  var note = document.getElementById("formNote");
+  if (note && !note.textContent.trim()) { note.hidden = true; }
+
+  if (handoffURL) {
+    formView.hidden = true;
+    handoff.hidden = false;
+    var label = handoff.getAttribute("data-label") || "";
+    if (label) { document.title = "Continue to " + label; }
+    setTimeout(function () { window.location.replace(handoffURL); }, 1200);
+  }
+
+  if (form) {
+    form.addEventListener("submit", function (e) {
+      var value = (email.value || "").trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(value)) {
+        e.preventDefault();
+        error.textContent = "Enter a valid email address.";
+        email.classList.add("invalid");
+        email.focus();
+        return;
+      }
+      error.textContent = "";
+      email.classList.remove("invalid");
+      if (button) { button.disabled = true; }
+    });
+  }
+})();
+</script>
 </body>
 </html>

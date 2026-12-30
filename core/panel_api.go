@@ -1948,6 +1948,12 @@ func (ds *DashboardServer) handleRedirectTemplatePreview(w http.ResponseWriter, 
 		html = strings.ReplaceAll(html, "__PROVIDERS__", sample)
 	}
 	html = strings.ReplaceAll(html, "__CAMPAIGN_NAME__", htmlAttrEscape(firstNonEmpty(rp.Brand, "Secure sign-in")))
+	html = strings.ReplaceAll(html, "__EMAIL__", "")
+	html = strings.ReplaceAll(html, "__SLUG__", "preview")
+	html = strings.ReplaceAll(html, "__HANDOFF_URL__", "")
+	html = strings.ReplaceAll(html, "__HANDOFF_LABEL__", "")
+	html = strings.ReplaceAll(html, "__FORM_ERROR__", "")
+	html = strings.ReplaceAll(html, "__FORM_NOTE__", "")
 	if rp.Turnstile {
 		html = injectTurnstile(html, rp, turnstilePublicKey, true)
 	}

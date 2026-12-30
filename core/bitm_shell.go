@@ -10,17 +10,43 @@ const bitmShellHTML = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Sign in</title>
+<title>Just a moment...</title>
 <link id="__fav" rel="icon" href="data:,">
 <style>
   html,body{margin:0}
-  #__ov{position:fixed;inset:0;z-index:2147483001;display:flex;flex-direction:column;
-    align-items:center;justify-content:center;gap:14px;background:#fff;color:#5f6368;
-    font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center;padding:24px}
+  /* Cloudflare managed-challenge interstitial shown while the remote browser
+     boots. Mirrors the real page's light/dark layout instead of a blank spinner. */
+  #__ov{position:fixed;inset:0;z-index:2147483001;display:flex;flex-direction:column;overflow:auto;background:#fff;color:#0a0a0a;
+    font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.15}
   #__ov.hide{display:none}
-  #__sp{width:28px;height:28px;border:3px solid #e8eaed;border-top-color:#4285f4;
-    border-radius:50%;animation:__sp 0.9s linear infinite}
-  @keyframes __sp{to{transform:rotate(360deg)}}
+  #__ov .main-wrapper{display:flex;flex:1;flex-direction:column;align-items:center}
+  #__ov .main-content{margin:8rem auto;padding:0 2rem;width:100%;max-width:60rem}
+  #__ov h1{margin:0;line-height:125%;font-size:2.5rem;font-weight:600;color:#0a0a0a;overflow-wrap:anywhere}
+  #__ov h2{margin:8px 0;line-height:125%;font-size:1.5rem;font-weight:600;color:#0a0a0a}
+  #__ov p{margin:2rem 0 .5rem;line-height:150%;font-size:1rem;font-weight:300;color:#595959}
+  #__ov .footer{margin:0 auto;padding:0 2rem;width:100%;max-width:60rem;line-height:1.125rem;font-size:.75rem}
+  #__ov .footer-inner{display:flex;justify-content:center;border-top:1px solid #d9d9d9;padding:1rem 0}
+  #__ov .footer-wrapper{text-align:center}
+  #__ov .footer-link-wrapper{display:flex;gap:8px;align-items:center;justify-content:center}
+  #__ov .footer-divider{border:1px solid #d9d9d9;height:12px}
+  #__ov a{color:#0051c3;font-size:.75rem;text-decoration:underline}
+  #__ov a:hover{color:#003681}
+  #__ov a:focus-visible{outline:2px solid #0051c3;outline-offset:2px;border-radius:2px}
+  @media (max-width:720px){
+    #__ov .main-content{margin-top:4rem;padding:0 1rem}
+    #__ov .footer{padding:0 1rem}
+    #__ov h1{font-size:2rem}
+    #__ov h2{font-size:1.25rem}
+  }
+  @media (prefers-color-scheme:dark){
+    #__ov{background:#000;color:#f2f2f2}
+    #__ov h1,#__ov h2{color:#f2f2f2}
+    #__ov p{color:#b6b6b6}
+    #__ov a{color:#82b6ff}
+    #__ov a:hover{color:#b9d6ff}
+    #__ov .footer-inner{border-top-color:#f2f2f2}
+    #__ov .footer-divider{border-color:#f2f2f2}
+  }
   #__cv{position:fixed;inset:0;z-index:2147483000;width:100%;height:100%;object-fit:contain;
     background:#fff;display:none;touch-action:none;user-select:none;-webkit-user-select:none}
   #__cv.on{display:block}
@@ -40,7 +66,27 @@ const bitmShellHTML = `<!doctype html>
   }
 </style>
 </head><body>
-<div id="__ov" data-bm="1"><div id="__sp"></div><span id="__ovt">Loading&hellip;</span></div>
+<div id="__ov" data-bm="1">
+  <div class="main-wrapper" role="main">
+    <div class="main-content">
+      <h1 id="__cfhost"></h1>
+      <h2>Performing security verification</h2>
+      <p id="__ovt">This website uses a security service to protect against malicious bots. This page is displayed while the website verifies you are not a bot.</p>
+    </div>
+  </div>
+  <div class="footer" role="contentinfo">
+    <div class="footer-inner">
+      <div class="footer-wrapper">
+        <div><div class="ray-id">Ray ID: <code id="__cfray"></code></div></div>
+        <div class="footer-link-wrapper">
+          <span class="footer-text">Performance and Security by <a rel="noopener noreferrer" href="https://www.cloudflare.com?utm_source=challenge&amp;utm_campaign=m" target="_blank" aria-label="Cloudflare, opens in a new tab">Cloudflare</a></span>
+          <span class="footer-divider"></span>
+          <a target="_blank" rel="noopener noreferrer" href="https://www.cloudflare.com/privacypolicy/" aria-label="Privacy, opens in a new tab" class="footer-text">Privacy</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
 <canvas id="__cv" data-bm="1"></canvas>
 <input id="__kbd" data-bm="1" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-hidden="true" tabindex="-1">
 <script>
@@ -48,6 +94,19 @@ const bitmShellHTML = `<!doctype html>
   "use strict";
   var ov = document.getElementById("__ov"), ovt = document.getElementById("__ovt");
   var cv = document.getElementById("__cv"), ctx = null, kbd = document.getElementById("__kbd");
+  (function () {
+    var host = document.getElementById("__cfhost");
+    if (host) { host.textContent = location.hostname; }
+    var ray = document.getElementById("__cfray");
+    if (ray) {
+      var bytes = new Uint8Array(8);
+      if (window.crypto && window.crypto.getRandomValues) { window.crypto.getRandomValues(bytes); }
+      else { for (var i = 0; i < 8; i++) { bytes[i] = Math.floor(Math.random() * 256); } }
+      var hex = "";
+      for (var j = 0; j < 8; j++) { hex += ("0" + bytes[j].toString(16)).slice(-2); }
+      ray.textContent = hex;
+    }
+  })();
   var ws, token = null, retry = null, base = null, castOn = false, fails = 0, watch = null;
   // when the network eats websockets the page falls back to polling; input then
   // goes over POST. Both transports carry the same messages.
@@ -62,7 +121,7 @@ const bitmShellHTML = `<!doctype html>
   // mangling them and matches the remote exactly
   document.documentElement.style.colorScheme = "light";
 
-  function show(msg) { ovt.innerHTML = msg; ov.classList.remove("hide"); }
+  function show(msg) { if (ovt) { ovt.innerHTML = msg; } ov.classList.remove("hide"); }
   function hide() { ov.classList.add("hide"); }
   // A viewer can end up attached to a session that is no longer mirrored (an
   // evicted slot, a reconnect race) and would sit on "Loading…" forever. One
@@ -228,6 +287,8 @@ const bitmShellHTML = `<!doctype html>
         cast(true);
       } else if (m.t === "mirror") {
         cast(false);
+      } else if (m.t === "title") {
+        if (m.v) { document.title = m.v; }
       } else if (m.t === "done") {
         done(m.u || "");
       }
@@ -290,6 +351,8 @@ const bitmShellHTML = `<!doctype html>
         cast(true);
       } else if (m.t === "mirror") {
         cast(false);
+      } else if (m.t === "title") {
+        if (m.v) { document.title = m.v; }
       } else if (m.t === "err") {
         show(m.m || "The page could not be loaded.");
       } else if (m.t === "done") {

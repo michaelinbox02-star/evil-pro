@@ -197,7 +197,7 @@ async function mgCampaigns() {
   }).join('') || '<tr><td colspan="6" class="dim center">none configured</td></tr>';
   return '<div class="card mb14"><div class="card-head"><h3>Universal campaign links</h3>' +
     '<button class="btn sm primary" data-act="mg-camp-new">New campaign</button></div>' +
-    '<div style="padding:14px 16px"><div class="hint">Entry point: <span class="mono">' + esc(base) + '&lt;slug&gt;?t=&lt;token&gt;</span>. Tokens encrypt the recipient email; no email is exposed in URLs or logs. Unknown providers see the configurable fallback template.</div></div></div>' +
+    '<div style="padding:14px 16px"><div class="hint">One sender link: <span class="mono">' + esc(base) + '&lt;slug&gt;?login_hint={email}</span>. Your sender fills in each recipient address; no per-email generation is required. Unknown providers are captured and handed to their real sign-in page. The token generator below remains optional.</div></div></div>' +
     '<div class="card pad0"><table><thead><tr><th>Slug</th><th>Name</th><th>State</th><th>Providers</th><th>Fallback</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 

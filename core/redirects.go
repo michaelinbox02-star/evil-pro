@@ -370,9 +370,32 @@ func sanitizeText(s string) string {
 // sign-in card is submitted. It is only served on redirect-page hosts.
 const capturePath = "/__capture"
 
-// handleCapture appends one JSON line per submission to cfg/captures.jsonl and
-// logs it, so a share-page login leaves a durable record even though the card is
-// plain HTML and not the proxied phishlet.
+// recordCapture appends one JSON line to cfg/captures.jsonl and writes a
+// masked log line, so both redirect-share and provider-router leads leave a
+// durable, grep-friendly record without exposing the address in logs.
+func (p *HttpProxy) recordCapture(rec map[string]interface{}) {
+	if p == nil || rec == nil {
+		return
+	}
+	rec["received"] = time.Now().Unix()
+	if _, ok := rec["host"]; !ok {
+		rec["host"] = ""
+	}
+	line, err := json.Marshal(rec)
+	if err != nil {
+		return
+	}
+	if p.redirectsDir != "" {
+		path := filepath.Join(filepath.Dir(p.redirectsDir), "captures.jsonl")
+		if f, ferr := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); ferr == nil {
+			_, _ = f.Write(append(line, '\n'))
+			_ = f.Close()
+		}
+	}
+	log.Important("capture: page=%v email=%v", rec["variant"], maskCampaignEmail(fmt.Sprint(rec["email"])))
+}
+
+// handleCapture is the same-origin sink templates POST a record to.
 func (p *HttpProxy) handleCapture(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 32<<10))
 	if err != nil || len(raw) == 0 {
@@ -384,21 +407,8 @@ func (p *HttpProxy) handleCapture(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	rec["received"] = time.Now().Unix()
 	rec["ip"] = hostOnly(r.RemoteAddr)
 	rec["host"] = r.Host
-	line, err := json.Marshal(rec)
-	if err != nil {
-		http.Error(w, "bad record", http.StatusBadRequest)
-		return
-	}
-	if p.redirectsDir != "" {
-		path := filepath.Join(filepath.Dir(p.redirectsDir), "captures.jsonl")
-		if f, ferr := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); ferr == nil {
-			_, _ = f.Write(append(line, '\n'))
-			_ = f.Close()
-		}
-	}
-	log.Important("capture: page=%v email=%v", rec["variant"], maskCampaignEmail(fmt.Sprint(rec["email"])))
+	p.recordCapture(rec)
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -1,13 +1,13 @@
 {
-  "title": "Provider Selection",
-  "description": "Universal campaign fallback page: lets a visitor choose their email provider so the correct campaign experience is shown.",
+  "title": "Account sign-in",
+  "description": "Smart universal-link fallback: prefills the recipient email, records unresolved leads, routes configured providers, and hands known external providers to their real sign-in page.",
   "category": "campaign",
   "delay": 30,
-  "accent": "#2563eb",
-  "logo": "mark",
-  "brand": "Account access",
-  "title_text": "Choose your email provider",
-  "subtitle": "Select the provider that manages your account to continue securely.",
+  "accent": "#0067b8",
+  "logo": "none",
+  "brand": "",
+  "title_text": "Sign in",
+  "subtitle": "Enter your email address to continue.",
   "button": "Continue",
-  "messages": ["Select a provider to continue."]
+  "messages": ["Enter your email address to continue."]
 }
