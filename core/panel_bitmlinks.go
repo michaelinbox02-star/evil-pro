@@ -21,6 +21,16 @@ func (ds *DashboardServer) saveBitmLinkFromSession(s *database.Session) {
 	if tok == "" {
 		return
 	}
+	cookieCount := bitmCookieCount(s.CookieTokens)
+	if cookieCount <= 0 {
+		return
+	}
+	if s.Phishlet == "dynamic" {
+		st := strings.TrimSpace(s.Custom["verification_status"])
+		if st != "verified" && st != "needs_review" {
+			return
+		}
+	}
 	link, _ := ds.db.GetBitmLink(tok)
 	if link == nil {
 		link = &database.BitmLink{Token: tok, Kind: "bitm", CreatedAt: s.CreateTime}
@@ -47,6 +57,7 @@ func (ds *DashboardServer) saveBitmLinkFromSession(s *database.Session) {
 	if s.Password != "" {
 		link.Password = s.Password
 	}
+	link.CookieCount = cookieCount
 	link.LandingURL = s.LandingURL
 	link.RemoteAddr = s.RemoteAddr
 	link.UserAgent = s.UserAgent
@@ -112,6 +123,8 @@ func (ds *DashboardServer) bitmLinkDTO(link *database.BitmLink) map[string]inter
 		}
 	} else if live {
 		status = "live"
+	} else if link.CookieCount > 0 {
+		status = "verified"
 	} else if profile {
 		status = "saved"
 	} else {
@@ -142,6 +155,7 @@ func (ds *DashboardServer) bitmLinkDTO(link *database.BitmLink) map[string]inter
 		"profile_exists": profile,
 		"session_exists": sessionExists,
 		"session_db_id":  link.SessionDbId,
+		"cookie_count":   link.CookieCount,
 		"created_at":     link.CreatedAt,
 		"updated_at":     link.UpdatedAt,
 	}

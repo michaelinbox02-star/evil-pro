@@ -22,6 +22,11 @@ func TestClearingSessionsKeepsBitmLinkRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = db.SetSessionUsername("sid-cap", "victim@gmail.com")
+	if err := db.SetSessionCookieTokens("sid-cap", map[string]map[string]*database.CookieToken{
+		".google.com": {"SID": {Name: "SID", Value: "abc", Path: "/"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	_ = db.SetSessionCustom("sid-cap", "bitm_token", "tok1234567890abcdef1234567890abcdef")
 	_ = db.SetSessionCustom("sid-cap", "bitm_takeover_url", "https://accounts.example.com/__bitm/takeover?t=tok1234567890abcdef1234567890abcdef")
 

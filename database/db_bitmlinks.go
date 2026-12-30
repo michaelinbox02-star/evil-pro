@@ -29,6 +29,7 @@ type BitmLink struct {
 	Custom      map[string]string `json:"custom,omitempty"`
 	TakeoverURL string            `json:"takeover_url"`
 	Label       string            `json:"label,omitempty"`
+	CookieCount int               `json:"cookie_count,omitempty"`
 	CreatedAt   int64             `json:"created_at"`
 	UpdatedAt   int64             `json:"updated_at"`
 }

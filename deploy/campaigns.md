@@ -124,19 +124,26 @@ and country statistics, top phishlets) and exports are recomputed from the
 database on each request, so they stay in sync immediately after a deletion or
 clear.
 
-## BitM capture links
+## Live links (BitM captures)
 
-Every BitM browser session now records a durable link entry in the database
-separate from session/cookie rows. The Dashboard **BitM captures** tab lists
-these links with recipient, provider, live/verified/saved status, copy/open
-actions, a label editor and individual or bulk delete. Deleting a saved link
-closes its browser and removes its Chrome profile; deleting sessions or using
-**Clear all** in Sessions only removes session history and cookies and leaves
-BitM links and profiles intact. A BitM takeover link can therefore still restore
-a saved profile after session history is cleared or the engine restarts. Existing
-profiles under `cfg/bitm-profiles/` are recovered into the link registry, and
-opening a link whose saved profile was explicitly deleted returns a clear
-message instead of a bare 404.
+Every eligible BitM browser session now records a durable **Live link** entry in
+the database separate from session/cookie rows. Only sessions that actually
+captured cookies are stored: regular BitM logins after cookies are confirmed,
+and dynamic captures only when verification is `verified` or `needs_review`.
+Pending/failed sessions are not added. The registry is synchronised lazily
+(throttled to once every two minutes) and prunes entries without cookies or
+with rejected verification, removing their orphan browser profiles to keep CPU,
+RAM and disk usage down. Existing authenticated profiles under
+`cfg/bitm-profiles/` are recovered once; empty/invalid profiles are cleaned.
+
+The Dashboard **Live links** tab lists saved links with recipient, provider,
+live/verified/review status, copy/open actions, a label editor and individual or
+bulk delete. Deleting a link closes its browser and removes its Chrome profile;
+deleting sessions or using **Clear all** in Sessions only removes session
+history and cookies and leaves live links and profiles intact. A takeover link
+can still restore a saved profile after session history is cleared or the
+engine restarts, and opening a link whose profile was explicitly deleted shows
+a clear message instead of a bare 404.
 
 ## Multiple campaign links and workers.dev fronts
 

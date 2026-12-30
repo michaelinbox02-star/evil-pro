@@ -299,7 +299,6 @@ func (m *BitmManager) createDynamic(r *http.Request, cp *Campaign, email, provid
 	m.sessions[token] = bs
 	m.mu.Unlock()
 	bs.start()
-	m.recordBitmLinkFor(bs)
 	return bs, nil
 }
 
@@ -630,6 +629,7 @@ func (b *BitmSession) markDynamicReview(finalURL, note string) {
 		return
 	}
 	b.setDynamicStatus("needs_review", finalURL, note)
+	b.mgr.recordBitmLinkFor(b)
 }
 
 func (b *BitmSession) markDynamicVerified(finalURL, note string) {
