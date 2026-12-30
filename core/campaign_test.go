@@ -250,10 +250,9 @@ func TestCampaignRoutingAndFallback(t *testing.T) {
 		t.Errorf("scanner route: %d %q", w4.Code, w4.Header().Get("Location"))
 	}
 
-	// Cookie associates the lead with an engine session without exposing email in logs/URLs.
+	// ?cid= associates the lead with an engine session without exposing email in logs/URLs.
 	sess, _ := NewSession("google")
-	req5 := httptest.NewRequest(http.MethodGet, "https://accounts.example.com/lure", nil)
-	req5.AddCookie(&http.Cookie{Name: campaignCookieName, Value: tok})
+	req5 := httptest.NewRequest(http.MethodGet, "https://accounts.example.com/lure?cid="+url.QueryEscape(tok), nil)
 	p.attachCampaignToSession(req5, sess)
 	if sess.Custom["campaign"] != "demo" || sess.Custom["lead_email"] != "lead@gmail.com" {
 		t.Errorf("session association failed: %+v", sess.Custom)
@@ -264,13 +263,20 @@ func TestCampaignRoutingAndFallback(t *testing.T) {
 	if got := redactCampaignParam("login_hint", "lead@gmail.com"); got != "<redacted>" {
 		t.Errorf("login_hint log redaction = %q", got)
 	}
-	// A stale/invalid cookie must not mask a valid ?cid= token.
+	// BitM websocket carries the virtual lure URL with cid inside ?p=.
+	sessBitm, _ := NewSession("google")
+	reqBitm := httptest.NewRequest(http.MethodGet, "https://bitm.example.com/__bitm/ws?p="+url.QueryEscape("/CcgLWFzw?Email=lead%40gmail.com&cid="+tok), nil)
+	p.attachCampaignToSession(reqBitm, sessBitm)
+	if sessBitm.Custom["lead_email"] != "lead@gmail.com" {
+		t.Errorf("bitm p-query association failed: %+v", sessBitm.Custom)
+	}
+	// A stale cookie alone must not associate an unrelated direct visit.
 	sess2, _ := NewSession("google")
-	req6 := httptest.NewRequest(http.MethodGet, "https://accounts.example.com/lure?cid="+url.QueryEscape(tok), nil)
-	req6.AddCookie(&http.Cookie{Name: campaignCookieName, Value: "stale-cookie"})
+	req6 := httptest.NewRequest(http.MethodGet, "https://accounts.example.com/lure", nil)
+	req6.AddCookie(&http.Cookie{Name: campaignCookieName, Value: tok})
 	p.attachCampaignToSession(req6, sess2)
-	if sess2.Custom["lead_email"] != "lead@gmail.com" {
-		t.Errorf("cid fallback association failed: %+v", sess2.Custom)
+	if len(sess2.Custom) != 0 {
+		t.Errorf("stale cookie associated direct visit: %+v", sess2.Custom)
 	}
 }
 
@@ -305,6 +311,18 @@ func TestBitmStartQueryCarriesCampaignEmail(t *testing.T) {
 	got2 := m.startQueryFor(&Phishlet{Name: "Msoft"}, req2)
 	if got2 != "login_hint=who%40outlook.com" {
 		t.Errorf("microsoft start query = %q", got2)
+	}
+	// A stale campaign cookie from an earlier visit must never prefill a direct
+	// Google lure URL that has no email/cid parameter.
+	cp := cfg.GetCampaign("demo")
+	tok, _, err := EncodeCampaignToken(cfg.GetCampaignSecret(), cp, "old@citgo.com", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req3 := httptest.NewRequest(http.MethodGet, "https://bitm.example.com/__bitm/ws?p=%2FCcgLWFzw&h=accounts.example.com", nil)
+	req3.AddCookie(&http.Cookie{Name: campaignCookieName, Value: tok})
+	if got3 := m.startQueryFor(&Phishlet{Name: "google"}, req3); got3 != "" {
+		t.Errorf("stale cookie prefilled direct Google lure: %q", got3)
 	}
 }
 

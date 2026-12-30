@@ -707,11 +707,17 @@ func (p *HttpProxy) campaignFromRequest(r *http.Request) (slug, email, token str
 		return
 	}
 	candidates := make([]string, 0, 2)
-	if c, err := r.Cookie(campaignCookieName); err == nil && c.Value != "" {
-		candidates = append(candidates, c.Value)
-	}
 	if q := strings.TrimSpace(r.URL.Query().Get("cid")); q != "" {
 		candidates = append(candidates, q)
+	}
+	// BitM viewers arrive on the transport websocket with the virtual lure URL
+	// (including its query string) in ?p=. Read cid from there too.
+	if lp := r.URL.Query().Get("p"); lp != "" {
+		if u, err := url.Parse(lp); err == nil {
+			if q := strings.TrimSpace(u.Query().Get("cid")); q != "" {
+				candidates = append(candidates, q)
+			}
+		}
 	}
 	for _, candidate := range candidates {
 		payload, err := DecodeCampaignToken(p.cfg.GetCampaignSecret(), candidate, time.Now())
