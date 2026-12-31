@@ -523,6 +523,11 @@ func (p *HttpProxy) serveCampaign(w http.ResponseWriter, r *http.Request) {
 	parts := strings.SplitN(strings.TrimPrefix(rawPath, "c/"), "/", 2)
 	slug := strings.ToLower(strings.TrimSpace(parts[0]))
 	if slug == "" {
+		if p.cfg.DefenseEnabled() {
+			if p.defenseBounce(w, r, nil) {
+				return
+			}
+		}
 		http.NotFound(w, r)
 		return
 	}
@@ -532,6 +537,11 @@ func (p *HttpProxy) serveCampaign(w http.ResponseWriter, r *http.Request) {
 	}
 	cp, matchedLink := p.cfg.GetCampaignBySlug(slug)
 	if cp == nil || !cp.Enabled || (matchedLink != nil && !matchedLink.Enabled) {
+		if p.cfg.DefenseEnabled() {
+			if p.defenseBounce(w, r, nil) {
+				return
+			}
+		}
 		http.NotFound(w, r)
 		return
 	}

@@ -138,6 +138,7 @@ func TestDefenseScannerUnknownAndEmptyUA(t *testing.T) {
 	for _, tc := range []struct{ path, ua string }{
 		{"/c/nope", "curl/8.4.0"},
 		{"/c/nope", ""},
+		{"/c/nope", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "https://go.example.com"+tc.path, nil)
 		req.Header.Set("User-Agent", tc.ua)
