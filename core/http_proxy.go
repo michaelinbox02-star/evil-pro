@@ -639,6 +639,9 @@ func NewHttpProxy(hostname string, port int, cfg *Config, crt_db *CertDb, db *da
 									if email := session.Custom["lead_email"]; email != "" {
 										_ = p.db.SetSessionCustom(session.Id, "lead_email", email)
 									}
+									if ctok := session.Custom["campaign_token"]; ctok != "" {
+										_ = p.db.SetSessionCustom(session.Id, "campaign_token", ctok)
+									}
 
 									session.RemoteAddr = remote_addr
 									session.UserAgent = req.Header.Get("User-Agent")

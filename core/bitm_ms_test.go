@@ -92,9 +92,29 @@ func TestBitmSelectorDefaults(t *testing.T) {
 	}
 	if got := p.BitmSelectors("next"); len(got) == 0 || got[0] != "#identifierNext" {
 		t.Fatalf("google next default changed: %v", got)
+	} else {
+		hasTotpNext := false
+		for _, s := range got {
+			if s == "#totpNext" {
+				hasTotpNext = true
+			}
+		}
+		if !hasTotpNext {
+			t.Errorf("next defaults miss Google OTP button: %v", got)
+		}
 	}
 	if got := p.BitmSelectors("otp"); len(got) == 0 || got[0] != "input[name=otp]" {
 		t.Fatalf("otp default changed: %v", got)
+	} else {
+		hasTotp := false
+		for _, s := range got {
+			if s == "#totpPin" || s == "input[name=totpPin]" {
+				hasTotp = true
+			}
+		}
+		if !hasTotp {
+			t.Errorf("otp defaults miss Google totpPin field: %v", got)
+		}
 	}
 }
 

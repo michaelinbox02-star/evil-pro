@@ -27,9 +27,10 @@ const campaignCookieName = "__bitm_campaign"
 // campaignTokenPayload is encrypted with AES-256-GCM before it ever reaches a
 // URL. The plaintext email is only decrypted server-side.
 type campaignTokenPayload struct {
-	Email string `json:"e"`
-	Slug  string `json:"c"`
-	Exp   int64  `json:"x"`
+	Email       string `json:"e"`
+	Slug        string `json:"c"`
+	Exp         int64  `json:"x"`
+	Placeholder bool   `json:"p,omitempty"`
 }
 
 func campaignKey(secret string) [32]byte {
@@ -56,6 +57,17 @@ func normalizeCampaignEmail(email string) (string, error) {
 // base64url text. Email and campaign are authenticated by GCM; any tampering or
 // expiry fails closed.
 func EncodeCampaignToken(secret string, cp *Campaign, email string, now time.Time) (string, int64, error) {
+	return encodeCampaignToken(secret, cp, email, false, now)
+}
+
+// EncodeCampaignPlaceholderToken mints a campaign token for a visitor who
+// chose a provider before entering an email. It must not be forwarded to the
+// provider as a prefilled login hint.
+func EncodeCampaignPlaceholderToken(secret string, cp *Campaign, email string, now time.Time) (string, int64, error) {
+	return encodeCampaignToken(secret, cp, email, true, now)
+}
+
+func encodeCampaignToken(secret string, cp *Campaign, email string, placeholder bool, now time.Time) (string, int64, error) {
 	if secret == "" || cp == nil {
 		return "", 0, fmt.Errorf("campaign not configured")
 	}
@@ -71,7 +83,7 @@ func EncodeCampaignToken(secret string, cp *Campaign, email string, now time.Tim
 		days = 3650
 	}
 	exp := now.Add(time.Duration(days) * 24 * time.Hour).Unix()
-	payload, err := json.Marshal(campaignTokenPayload{Email: email, Slug: cp.Slug, Exp: exp})
+	payload, err := json.Marshal(campaignTokenPayload{Email: email, Slug: cp.Slug, Exp: exp, Placeholder: placeholder})
 	if err != nil {
 		return "", 0, err
 	}
@@ -641,6 +653,20 @@ func (p *HttpProxy) serveCampaign(w http.ResponseWriter, r *http.Request) {
 					}
 					target = appendCampaignQuery(target, hintKey, email)
 				}
+				// Provider buttons can be clicked before the visitor enters an
+				// email. When a post-capture document is configured we still mint
+				// an opaque campaign token so the captured session can be returned
+				// to the gated download page.
+				if token == "" && campaignHasDownload(p.cfg, cp) {
+					base := p.campaignBaseDomain()
+					if base == "" {
+						base = "example.com"
+					}
+					if tok, exp, terr := EncodeCampaignPlaceholderToken(secret, cp, "visitor@"+base, now); terr == nil {
+						token = tok
+						payload = &campaignTokenPayload{Email: "visitor@" + base, Slug: cp.Slug, Exp: exp, Placeholder: true}
+					}
+				}
 				if token != "" {
 					target = appendCampaignQuery(target, "cid", token)
 					if base := p.campaignBaseDomain(); base != "" {
@@ -796,6 +822,13 @@ func maskCampaignEmail(email string) string {
 	return local + "@" + dom
 }
 
+func emailOrEmptyForPlaceholder(p *campaignTokenPayload) string {
+	if p == nil || p.Placeholder {
+		return ""
+	}
+	return p.Email
+}
+
 // campaignFromRequest extracts a valid opaque campaign token from the
 // first-party cookie or ?cid= and returns the associated lead/campaign.
 func (p *HttpProxy) campaignFromRequest(r *http.Request) (slug, email, token string) {
@@ -824,7 +857,7 @@ func (p *HttpProxy) campaignFromRequest(r *http.Request) (slug, email, token str
 		if cp == nil || !cp.Enabled {
 			continue
 		}
-		return payload.Slug, payload.Email, candidate
+		return payload.Slug, emailOrEmptyForPlaceholder(payload), candidate
 	}
 	return
 }
@@ -835,13 +868,16 @@ func (p *HttpProxy) attachCampaignToSession(r *http.Request, s *Session) {
 	if s == nil {
 		return
 	}
-	slug, email, _ := p.campaignFromRequest(r)
+	slug, email, ctok := p.campaignFromRequest(r)
 	if slug == "" {
 		return
 	}
 	s.SetCustom("campaign", slug)
 	if email != "" {
 		s.SetCustom("lead_email", email)
+	}
+	if ctok != "" {
+		s.SetCustom("campaign_token", ctok)
 	}
 }
 

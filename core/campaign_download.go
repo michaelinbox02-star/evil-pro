@@ -128,7 +128,8 @@ func (p *HttpProxy) campaignDownloadStatus(cp *Campaign, token string) (*databas
 		if !strings.EqualFold(s.Custom["campaign"], cp.Slug) {
 			continue
 		}
-		if !strings.EqualFold(s.Username, email) && !strings.EqualFold(s.Custom["lead_email"], email) {
+		if strings.TrimSpace(s.Custom["campaign_token"]) != token &&
+			(!strings.EqualFold(s.Username, email) && !strings.EqualFold(s.Custom["lead_email"], email)) {
 			continue
 		}
 		if bitmCookieCount(s.CookieTokens) <= 0 {

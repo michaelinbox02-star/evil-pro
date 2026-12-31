@@ -557,6 +557,20 @@ body[data-stage="provider"] .content{padding:32px}
       email.classList.remove("invalid");
     });
   }
+  var provLinks = document.querySelectorAll("#providers a.provider");
+  for (var pi = 0; pi < provLinks.length; pi++) {
+    provLinks[pi].addEventListener("click", function () {
+      if (!email) { return; }
+      var v = (email.value || "").trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(v)) { return; }
+      try {
+        var u = new URL(this.getAttribute("href") || "", location.origin);
+        u.searchParams.delete("t");
+        u.searchParams.set("login_hint", v);
+        this.href = u.pathname + u.search;
+      } catch (err) {}
+    });
+  }
   if (providerUrl) {
     providerUrl.addEventListener("input", function () {
       if (providerError) { providerError.textContent = ""; }

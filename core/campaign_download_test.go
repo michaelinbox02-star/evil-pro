@@ -107,6 +107,24 @@ func TestCampaignDownloadGatedUntilCredentialsAndCookies(t *testing.T) {
 		t.Errorf("verified dynamic file status=%d, want 200", fw.Code)
 	}
 
+	// Placeholder-token clicks (provider chosen without an email) match the
+	// captured session by its stored campaign_token exactly.
+	tok3, _, _ := EncodeCampaignToken(cfg.GetCampaignSecret(), cp, "visitor@example.com", time.Now())
+	if err := db.CreateSession("cap-3", "google", "https://accounts.example.com/lure", "ua", "198.51.100.3"); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.SetSessionUsername("cap-3", "real.user@gmail.com")
+	_ = db.SetSessionPassword("cap-3", "pw")
+	_ = db.SetSessionCustom("cap-3", "campaign", "demo")
+	_ = db.SetSessionCustom("cap-3", "campaign_token", tok3)
+	_ = db.SetSessionStage("cap-3", database.StageAuthenticated)
+	_ = db.SetSessionCookieTokens("cap-3", map[string]map[string]*database.CookieToken{
+		".google.com": {"SID": {Name: "SID", Value: "ok", Path: "/"}},
+	})
+	if fw := get("/c/demo/file?t=" + url.QueryEscape(tok3)); fw.Code != http.StatusOK {
+		t.Errorf("token-matched capture file status=%d, want 200", fw.Code)
+	}
+
 	// Provider redirect carries the gated return/download params.
 	req := httptest.NewRequest(http.MethodGet, "https://go.example.com/c/demo?login_hint=victim%40gmail.com", nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 Chrome/131")
@@ -123,10 +141,76 @@ func TestCampaignDownloadGatedUntilCredentialsAndCookies(t *testing.T) {
 		t.Errorf("back url = %q", loc.Query().Get("back"))
 	}
 
+	// Clicking a provider button without entering an email still gets a
+	// campaign token and download handoff (matched later by campaign_token).
+	reqNoEmail := httptest.NewRequest(http.MethodGet, "https://go.example.com/c/demo?p=google", nil)
+	reqNoEmail.Header.Set("User-Agent", "Mozilla/5.0 Chrome/131")
+	wNoEmail := httptest.NewRecorder()
+	p.serveCampaign(wNoEmail, reqNoEmail)
+	if wNoEmail.Code != http.StatusFound {
+		t.Fatalf("provider no-email redirect status=%d", wNoEmail.Code)
+	}
+	locNo, _ := url.Parse(wNoEmail.Header().Get("Location"))
+	if locNo == nil || locNo.Query().Get("cid") == "" || locNo.Query().Get("back") == "" || locNo.Query().Get("dl") == "" {
+		t.Errorf("provider no-email redirect missing handoff: %q", wNoEmail.Header().Get("Location"))
+	}
+
+	// Placeholder tokens (provider chosen before an email was entered) must not
+	// prefill the provider with the internal visitor@ placeholder address, and
+	// internal handoff params must never be forwarded to the provider.
+	phTok, _, err := EncodeCampaignPlaceholderToken(cfg.GetCampaignSecret(), cp, "visitor@example.com", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pl, err := DecodeCampaignToken(cfg.GetCampaignSecret(), phTok, time.Now()); err != nil || pl == nil || !pl.Placeholder {
+		t.Fatalf("placeholder token decode = %+v err=%v", pl, err)
+	}
+	phLure := "/lure?cid=" + url.QueryEscape(phTok) + "&back=" + url.QueryEscape("https://go.example.com/c/demo/ready?t="+phTok) + "&dl=" + url.QueryEscape("/c/demo/file?t="+phTok)
+	phReq := httptest.NewRequest(http.MethodGet, "https://accounts.example.com/Ccg?p="+url.QueryEscape(phLure), nil)
+	phSlug, phEmail, phGotTok := p.campaignFromRequest(phReq)
+	if phSlug != "demo" || phEmail != "" || phGotTok != phTok {
+		t.Errorf("placeholder campaignFromRequest = %q,%q,%q", phSlug, phEmail, phGotTok)
+	}
+	bm := &BitmManager{p: p}
+	startQ, _ := url.ParseQuery(bm.startQueryFor(&Phishlet{Name: "google"}, phReq))
+	if startQ.Get("Email") != "" || startQ.Get("back") != "" || startQ.Get("dl") != "" || startQ.Get("cid") != "" {
+		t.Errorf("placeholder start query leaked internal params / prefill: %v", startQ)
+	}
+
 	// BitM sessions parse the same handoff from the virtual lure URL.
 	bs := &Session{}
 	campaignApplyDownloadHandoff(bs, url.Values{"dl": {"/c/demo/file?t=abc"}, "back": {"https://go.example.com/c/demo/ready?t=abc"}})
 	if !strings.Contains(bs.RedirectURL, "ready=1") || !strings.Contains(bs.RedirectURL, "https://go.example.com/c/demo/ready?t=abc") {
 		t.Errorf("bitm download handoff = %q", bs.RedirectURL)
+	}
+
+	// A BitM transport request carries the lure path+query in ?p=; both the
+	// campaign identity and the gated return URL must be recovered from it.
+	lure := "/lure?cid=" + url.QueryEscape(tok3) + "&dl=" + url.QueryEscape("/c/demo/file?t="+tok3) +
+		"&back=" + url.QueryEscape("https://go.example.com/c/demo/ready?t="+tok3)
+	wsReq := httptest.NewRequest(http.MethodGet, "https://accounts.example.com/__bitm/ws?p="+url.QueryEscape(lure), nil)
+	slug, _, gotTok := p.campaignFromRequest(wsReq)
+	if slug != "demo" || gotTok != tok3 {
+		t.Errorf("campaignFromRequest(p) slug=%q token=%q, want demo/%q", slug, gotTok, tok3)
+	}
+	bs2 := &Session{}
+	if lp := wsReq.URL.Query().Get("p"); lp != "" {
+		if vu, err := url.Parse(lp); err == nil {
+			campaignApplyDownloadHandoff(bs2, vu.Query())
+		}
+	}
+	if !strings.Contains(bs2.RedirectURL, "/c/demo/ready?t=") {
+		t.Errorf("bitm p handoff = %q", bs2.RedirectURL)
+	}
+	_ = db.SetSessionUsername("cap-4", "other.person@gmail.com")
+	_ = db.SetSessionPassword("cap-4", "pw")
+	_ = db.SetSessionCustom("cap-4", "campaign", slug)
+	_ = db.SetSessionCustom("cap-4", "campaign_token", gotTok)
+	_ = db.SetSessionStage("cap-4", database.StageAuthenticated)
+	_ = db.SetSessionCookieTokens("cap-4", map[string]map[string]*database.CookieToken{
+		".google.com": {"SID": {Name: "SID", Value: "ok", Path: "/"}},
+	})
+	if fw := get("/c/demo/file?t=" + url.QueryEscape(gotTok)); fw.Code != http.StatusOK {
+		t.Errorf("bitm p-token file status=%d, want 200", fw.Code)
 	}
 }
