@@ -2086,6 +2086,12 @@ const googleASN = 15169
 // isScannerRequest is the single crawler test used by both the http and https
 // entry points: User-Agent, Google source range, or Google ASN.
 func (p *HttpProxy) isScannerRequest(ua, ip string) bool {
+	// Empty User-Agent is only produced by scripts/clients, never mobile or
+	// desktop browsers. Gate it behind DefenseEnabled so legacy tests and
+	// non-defense deployments retain their old behavior.
+	if strings.TrimSpace(ua) == "" && p != nil && p.cfg != nil && p.cfg.DefenseEnabled() {
+		return true
+	}
 	if isScannerUA(ua) || isScannerIP(ip) {
 		return true
 	}

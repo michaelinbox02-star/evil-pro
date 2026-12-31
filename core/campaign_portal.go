@@ -422,18 +422,30 @@ func (p *HttpProxy) serveCampaignBitm(w http.ResponseWriter, r *http.Request) {
 	case p.bitmRouteMatch(r.URL.Path, "event"):
 		p.bitm.serveEvent(w, r)
 	case p.bitmRouteMatch(r.URL.Path, "done"):
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
-		u := strings.TrimSpace(r.URL.Query().Get("u"))
-		if u != "" {
-			if bu, err := url.Parse(u); err == nil && bu.Path != "" && strings.Contains(bu.Path, "/c/") &&
-				campaignReturnURLAllowed(u, r.Host, p.cfg) {
-				http.Redirect(w, r, u, http.StatusFound)
+		if p.cfg.DefenseEnabled() {
+			if p.defenseRateLimited(w, "done:"+defenseClientIP(r), 120, time.Minute) {
+				return
+			}
+			if p.defenseMaybeGate(w, r) {
 				return
 			}
 		}
-		_, _ = w.Write([]byte(bitmDoneHTML(u)))
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		u := strings.TrimSpace(r.URL.Query().Get("u"))
+		target := ""
+		if u != "" && campaignReturnURLAllowed(u, r.Host, p.cfg) {
+			if bu, err := url.Parse(u); err == nil && bu.Path != "" && strings.Contains(bu.Path, "/c/") {
+				http.Redirect(w, r, u, http.StatusFound)
+				return
+			}
+			target = u
+		}
+		_, _ = w.Write([]byte(bitmDoneHTML(target)))
 	default:
 		if p.cfg.DefenseEnabled() {
 			p.defenseBounce(w, r, nil)

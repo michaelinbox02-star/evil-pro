@@ -63,6 +63,8 @@ type DashboardServer struct {
 
 	cacheMu  sync.RWMutex
 	sessions []*database.Session
+
+	loginGuard defenseState // brute-force throttle for the login endpoint
 }
 
 // NewDashboardServer creates a new control panel instance.
@@ -248,7 +250,13 @@ func (ds *DashboardServer) buildMux() http.Handler {
 	mux.Handle("DELETE /api/sessions/{id}", ds.auth(http.HandlerFunc(ds.handleSessionDelete)))
 	mux.Handle("GET /api/cookies/{id}", ds.auth(http.HandlerFunc(ds.handleSessionCookies)))
 
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		mux.ServeHTTP(w, r)
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -412,6 +420,11 @@ func (ds *DashboardServer) serveFavicon(w http.ResponseWriter, r *http.Request) 
 // ---------------------------------------------------------------------------
 
 func (ds *DashboardServer) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if !ds.loginGuard.rateAllow("panel-login:"+defenseClientIP(r), 10, 5*time.Minute) {
+		w.Header().Set("Retry-After", "300")
+		jsonErr(w, http.StatusTooManyRequests, "too many attempts")
+		return
+	}
 	var payload struct {
 		Username string `json:"username"`
 		Password string `json:"password"`

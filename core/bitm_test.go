@@ -82,10 +82,15 @@ func TestBitmShellServed(t *testing.T) {
 	}
 	body := rec.Body.String()
 	for _, want := range []string{"/__bitm/ws", "<canvas", "sessionStorage", "navigationKind()", "tokenKey", "otpField()", `kind: "code"`,
-		"Just a moment...", "Performing security verification", "Ray ID:", "This website uses a security service to protect against malicious bots.", "prefetch\\.aspx", "data-bm-prefetch",
+		"Loading…", "prefetch\\.aspx", "data-bm-prefetch",
 		"getComputedStyle(document.body).display", `setProperty("display", "block", "important")`, ".zero-opacity{opacity:1!important}"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("shell is missing %q", want)
+		}
+	}
+	for _, banned := range []string{"Just a moment", "Performing security verification", "Ray ID", "cloudflare.com", "Cloudflare"} {
+		if strings.Contains(body, banned) {
+			t.Errorf("shell must not expose fake challenge branding %q", banned)
 		}
 	}
 	if strings.Contains(body, "Loading&hellip;") || strings.Contains(body, "id=\"__sp\"") {

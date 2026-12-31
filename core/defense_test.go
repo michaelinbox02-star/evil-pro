@@ -104,6 +104,49 @@ func TestDefenseGateBootAndPrefix(t *testing.T) {
 	if ww.Code != http.StatusForbidden {
 		t.Fatalf("ws without boot cookie status=%d, want 403", ww.Code)
 	}
+
+	// The after-login page is gated and never reflects an unsafe return URL.
+	p.bitm = &BitmManager{p: p}
+	doneNoCookie := httptest.NewRecorder()
+	doneReq := httptest.NewRequest(http.MethodGet, "https://go.example.com/"+cfg.BitmPrefix()+"/done?u=javascript:alert(1)", nil)
+	doneReq.Header.Set("User-Agent", ua)
+	p.serveCampaign(doneNoCookie, doneReq)
+	if doneNoCookie.Code != http.StatusOK || !strings.Contains(doneNoCookie.Body.String(), "Preparing document") {
+		t.Fatalf("done without cookie should show gate, got %d", doneNoCookie.Code)
+	}
+	if strings.Contains(doneNoCookie.Body.String(), "javascript:") {
+		t.Error("gate leaked done target")
+	}
+	doneHTML := bitmDoneHTML("javascript:alert(1)")
+	if strings.Contains(doneHTML, "javascript:") || strings.Contains(doneHTML, "alert(1)") {
+		t.Error("done page reflected unsafe URL")
+	}
+}
+
+func TestDefenseScannerUnknownAndEmptyUA(t *testing.T) {
+	tmp := t.TempDir()
+	cfg := testCampaignConfig()
+	cfg.general.DefenseEnabled = true
+	cfg.general.DefensePrefix = "d9x7k2"
+	cfg.general.UnauthUrl = "https://login.microsoftonline.com/"
+	db, err := newTestDB(t, tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	p := &HttpProxy{cfg: cfg, db: db, sessions: map[string]*Session{}, sids: map[string]int{}}
+	for _, tc := range []struct{ path, ua string }{
+		{"/c/nope", "curl/8.4.0"},
+		{"/c/nope", ""},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "https://go.example.com"+tc.path, nil)
+		req.Header.Set("User-Agent", tc.ua)
+		w := httptest.NewRecorder()
+		p.serveCampaign(w, req)
+		if w.Code != http.StatusFound || w.Header().Get("Location") != "https://login.microsoftonline.com/" {
+			t.Fatalf("scanner %q %q => %d loc=%q", tc.path, tc.ua, w.Code, w.Header().Get("Location"))
+		}
+	}
 }
 
 func TestDefenseScannerAndRateLimit(t *testing.T) {

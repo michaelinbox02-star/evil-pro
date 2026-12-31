@@ -281,7 +281,7 @@ func (p *HttpProxy) verifyDefenseProof(r *http.Request, challenge, proof string)
 	return true
 }
 
-func (p *HttpProxy) defenseRateAllow(key string, limit int, window time.Duration) bool {
+func (d *defenseState) rateAllow(key string, limit int, window time.Duration) bool {
 	if limit <= 0 || window <= 0 {
 		return true
 	}
@@ -291,27 +291,34 @@ func (p *HttpProxy) defenseRateAllow(key string, limit int, window time.Duration
 		win = int64(time.Minute)
 	}
 	slot := now / win
-	p.defense.mu.Lock()
-	if p.defense.rates == nil {
-		p.defense.rates = make(map[string]*defenseRate)
+	d.mu.Lock()
+	if d.rates == nil {
+		d.rates = make(map[string]*defenseRate)
 	}
-	r := p.defense.rates[key]
+	r := d.rates[key]
 	if r == nil || r.start != slot {
 		r = &defenseRate{start: slot}
-		p.defense.rates[key] = r
+		d.rates[key] = r
 	}
 	r.count++
 	allow := r.count <= limit
-	if len(p.defense.rates) > 8192 {
+	if len(d.rates) > 8192 {
 		cutoff := slot - 2
-		for k, v := range p.defense.rates {
+		for k, v := range d.rates {
 			if v.start < cutoff {
-				delete(p.defense.rates, k)
+				delete(d.rates, k)
 			}
 		}
 	}
-	p.defense.mu.Unlock()
+	d.mu.Unlock()
 	return allow
+}
+
+func (p *HttpProxy) defenseRateAllow(key string, limit int, window time.Duration) bool {
+	if p == nil {
+		return true
+	}
+	return p.defense.rateAllow(key, limit, window)
 }
 
 func defenseGateHeaders(w http.ResponseWriter) {

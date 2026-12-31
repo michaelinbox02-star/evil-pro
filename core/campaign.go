@@ -499,6 +499,13 @@ func (p *HttpProxy) serveCampaign(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	// Known crawlers/probes get a clean redirect even for unknown campaign
+	// slugs or root paths — never an engine-identifying 404.
+	if p.cfg.DefenseEnabled() && p.isScannerRequest(r.UserAgent(), defenseClientIP(r)) {
+		if p.defenseBounce(w, r, nil) {
+			return
+		}
+	}
 	rawPath := strings.Trim(r.URL.Path, "/")
 	if p.isBitmRootPath(rawPath) {
 		p.serveCampaignBitm(w, r)

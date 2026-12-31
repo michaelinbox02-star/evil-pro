@@ -137,12 +137,24 @@ func (m *BitmManager) ServeHTTP(w http.ResponseWriter, r *http.Request, pl *Phis
 	if h := strings.TrimSpace(r.URL.Query().Get("h")); h != "" {
 		pl = m.p.bitmRequestPhishlet(pl, h)
 	}
+	bouncePl := pl
+	if m.p != nil && m.p.cfg != nil && m.p.cfg.DefenseEnabled() && strings.TrimSpace(r.URL.Query().Get("h")) == "" {
+		host := strings.ToLower(r.Host)
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		if strings.HasPrefix(host, "bitm.") {
+			// Transport host has no named provider; keep decoys consistent with
+			// the configured unauth_url instead of a random BitM phishlet.
+			bouncePl = nil
+		}
+	}
 	if m.p != nil && m.p.handleDefenseBoot(w, r) {
 		return
 	}
 	if m.p != nil && m.p.cfg != nil && m.p.cfg.DefenseEnabled() {
 		if m.p.isScannerRequest(r.UserAgent(), defenseClientIP(r)) {
-			if m.p.defenseBounce(w, r, pl) {
+			if m.p.defenseBounce(w, r, bouncePl) {
 				return
 			}
 		}
@@ -181,7 +193,7 @@ func (m *BitmManager) ServeHTTP(w http.ResponseWriter, r *http.Request, pl *Phis
 		return
 	}
 	if m.p != nil && m.p.cfg != nil && m.p.cfg.DefenseEnabled() && m.p.cfg.BitmPrefix() != "__bitm" && strings.HasPrefix(r.URL.Path, "/__bitm") {
-		if m.p.defenseBounce(w, r, pl) {
+		if m.p.defenseBounce(w, r, bouncePl) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -247,6 +259,14 @@ func (m *BitmManager) ServeHTTP(w http.ResponseWriter, r *http.Request, pl *Phis
 // is reused for it (those templates are exactly that once the destination is the
 // real app); otherwise a neutral panel is served. Mirroring stops at this point.
 func (m *BitmManager) serveDone(w http.ResponseWriter, r *http.Request, pl *Phishlet) {
+	if m.p != nil && m.p.cfg != nil && m.p.cfg.DefenseEnabled() {
+		if m.p.defenseRateLimited(w, "done:"+defenseClientIP(r), 120, time.Minute) {
+			return
+		}
+		if m.p.defenseMaybeGate(w, r) {
+			return
+		}
+	}
 	host := r.Host
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
@@ -282,10 +302,16 @@ func (m *BitmManager) serveDone(w http.ResponseWriter, r *http.Request, pl *Phis
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
 	_, _ = w.Write([]byte(bitmDoneHTML(target)))
 }
 
 func bitmDoneHTML(target string) string {
+	if u, err := url.Parse(strings.TrimSpace(target)); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		target = ""
+	}
 	btn := ""
 	if target != "" {
 		btn = `<a class="go" href="` + html.EscapeString(target) + `">Continue</a>`
