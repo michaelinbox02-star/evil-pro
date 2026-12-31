@@ -88,10 +88,13 @@ func TestBitmShellServed(t *testing.T) {
 			t.Errorf("shell is missing %q", want)
 		}
 	}
-	for _, banned := range []string{"Just a moment", "Performing security verification", "Ray ID", "cloudflare.com", "Cloudflare"} {
+	for _, banned := range []string{"Just a moment", "Performing security verification", "Ray ID", "www.cloudflare.com", "Privacy</a>"} {
 		if strings.Contains(body, banned) {
 			t.Errorf("shell must not expose fake challenge branding %q", banned)
 		}
+	}
+	if strings.Contains(body, "__BM_TS_") {
+		t.Error("shell left Turnstile placeholders unreplaced")
 	}
 	if strings.Contains(body, "Loading&hellip;") || strings.Contains(body, "id=\"__sp\"") {
 		t.Error("shell must not show the old white loading spinner")

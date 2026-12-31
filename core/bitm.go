@@ -188,6 +188,10 @@ func (m *BitmManager) ServeHTTP(w http.ResponseWriter, r *http.Request, pl *Phis
 		m.serveEvent(w, r)
 		return
 	}
+	if m.p != nil && m.p.bitmRouteMatch(r.URL.Path, "turnstile") {
+		m.p.serveDefenseTurnstile(w, r)
+		return
+	}
 	if (m.p != nil && m.p.bitmRouteMatch(r.URL.Path, "done")) || (m.p == nil && r.URL.Path == "/__bitm/done") {
 		m.serveDone(w, r, pl)
 		return
@@ -241,6 +245,9 @@ func (m *BitmManager) ServeHTTP(w http.ResponseWriter, r *http.Request, pl *Phis
 		if m.p.defenseMaybeGate(w, r) {
 			return
 		}
+		if m.p.serveTurnstileGateIfNeeded(w, r) {
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -248,7 +255,7 @@ func (m *BitmManager) ServeHTTP(w http.ResponseWriter, r *http.Request, pl *Phis
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
 	if m.p != nil {
-		_, _ = w.Write([]byte(m.p.bitmShellPage()))
+		_, _ = w.Write([]byte(m.p.bitmShellPage(r)))
 	} else {
 		_, _ = w.Write([]byte(bitmShellHTML))
 	}
@@ -347,6 +354,12 @@ func (m *BitmManager) serveEcho(w http.ResponseWriter, r *http.Request) {
 // It returns the current snapshot when it is newer than the client's cursor, so
 // the page still works, only at poll latency.
 func (m *BitmManager) servePoll(w http.ResponseWriter, r *http.Request, pl *Phishlet) {
+	if m.p != nil && m.p.cfg != nil && m.p.cfg.DefenseTurnstileActive() && !m.p.validTurnstileCookie(r) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"t":"verify"}`))
+		return
+	}
 	tok := r.URL.Query().Get("t")
 	if m.p != nil && m.p.cfg != nil && m.p.cfg.DefenseEnabled() {
 		if m.p.defenseRateLimited(w, "poll:"+defenseClientIP(r)+":"+tok, 1200, time.Minute) {
@@ -517,6 +530,9 @@ func (m *BitmManager) serveTakeover(w http.ResponseWriter, r *http.Request, pl *
 		if m.p.defenseMaybeGate(w, r) {
 			return
 		}
+		if m.p.serveTurnstileGateIfNeeded(w, r) {
+			return
+		}
 	}
 	tok := r.URL.Query().Get("t")
 	if tok == "" {
@@ -572,7 +588,7 @@ func (m *BitmManager) serveTakeover(w http.ResponseWriter, r *http.Request, pl *
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	if m.p != nil {
-		_, _ = w.Write([]byte(m.p.bitmShellPage()))
+		_, _ = w.Write([]byte(m.p.bitmShellPage(r)))
 	} else {
 		_, _ = w.Write([]byte(bitmShellHTML))
 	}
@@ -669,6 +685,12 @@ func (m *BitmManager) takeoverPath() string {
 }
 
 func (m *BitmManager) serveWS(w http.ResponseWriter, r *http.Request, pl *Phishlet) {
+	if m.p != nil && m.p.cfg != nil && m.p.cfg.DefenseTurnstileActive() && !m.p.validTurnstileCookie(r) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"t":"verify"}`))
+		return
+	}
 	var bs *BitmSession
 	if tok := r.URL.Query().Get("t"); tok != "" {
 		bs = m.get(tok)

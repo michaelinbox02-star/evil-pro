@@ -495,6 +495,10 @@ func (p *HttpProxy) serveCampaign(w http.ResponseWriter, r *http.Request) {
 	if p.handleDefenseBoot(w, r) {
 		return
 	}
+	if p.bitmRouteMatch(r.URL.Path, "turnstile") {
+		p.serveDefenseTurnstile(w, r)
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return

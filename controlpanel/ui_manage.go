@@ -374,6 +374,9 @@ async function mgConfig() {
       'Default for the optional Cloudflare front. A redirect page can override it per page in its editor. Deploy or update the Worker from the Cloudflare tab of the server. off leaves every link exactly as it is today.') +
     sw('block_vpn', 'blockvpn', g.block_vpn) +
     f('BitM max browsers', 'bitm_max_sessions', g.bitm_max_sessions, '1-32 concurrent Chrome instances (one per BitM visitor, ~350-400 MB each). 0 = default 3.', 'number') +
+    sel('BitM loading screen', 'defense_loading', g.defense_loading || 'spinner',
+      [['turnstile', 'turnstile - real Cloudflare verification'], ['spinner', 'spinner - neutral loading spinner']],
+      'What visitors see while the protected page loads. turnstile uses the Cloudflare Turnstile site/secret keys saved below; spinner switches back to the neutral loading spinner.') +
     '<div class="row"><div class="field"><label>Telegram chat id</label><input data-mcfg="chatid" value="' + esc(t.chatid) + '"></div>' +
     '<div class="field"><label>Telegram token</label><input data-mcfg="teletoken" placeholder="' + esc(t.token_set ? 'saved' : '') + '"></div></div>' +
     '<div class="actions mb14"><button class="btn sm" data-act="mg-tg-test">Telegram test</button>' +

@@ -2520,6 +2520,7 @@ func (ds *DashboardServer) handleConfigGet(w http.ResponseWriter, r *http.Reques
 			"dashboard_users":    ds.dashboardUsersDTO(),
 			"turnstile_site_key": c.GetTurnstileSiteKey(),
 			"turnstile_set":      c.GetTurnstileSecretKey() != "",
+			"defense_loading":    c.DefenseLoadingMode(),
 			"front":              c.GetFront(),
 			"bitm_max_sessions":  c.GetBitmMaxSessions(),
 		},
@@ -2731,6 +2732,8 @@ func (ds *DashboardServer) applyConfig(key, value string) error {
 		return c.SetLoginPrompt(value)
 	case "front":
 		return c.SetFront(value)
+	case "defense_loading":
+		return c.SetDefenseLoadingMode(value)
 	case "autocert":
 		c.EnableAutocert(parseBool(value))
 		ds.manageCerts(false)

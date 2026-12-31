@@ -345,21 +345,27 @@ func (p *HttpProxy) serveCampaignPortal(w http.ResponseWriter, r *http.Request, 
 			bs.lastSeen = time.Now()
 			bs.mu.Unlock()
 		}
+		if p.serveTurnstileGateIfNeeded(w, r) {
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		_, _ = w.Write([]byte(p.bitmShellPage()))
+		_, _ = w.Write([]byte(p.bitmShellPage(r)))
 		return
 	}
 	// Reload / direct portal path: the shell resumes from sessionStorage or
 	// redirects a fresh visit back to the campaign entry page.
 	if strings.TrimSpace(q.Get("url")) == "" && strings.TrimSpace(q.Get("t")) == "" {
+		if p.serveTurnstileGateIfNeeded(w, r) {
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		_, _ = w.Write([]byte(p.bitmShellPage()))
+		_, _ = w.Write([]byte(p.bitmShellPage(r)))
 		return
 	}
 	email, token := "", ""
@@ -421,6 +427,8 @@ func (p *HttpProxy) serveCampaignBitm(w http.ResponseWriter, r *http.Request) {
 		p.bitm.servePoll(w, r, nil)
 	case p.bitmRouteMatch(r.URL.Path, "event"):
 		p.bitm.serveEvent(w, r)
+	case p.bitmRouteMatch(r.URL.Path, "turnstile"):
+		p.serveDefenseTurnstile(w, r)
 	case p.bitmRouteMatch(r.URL.Path, "done"):
 		if p.cfg.DefenseEnabled() {
 			if p.defenseRateLimited(w, "done:"+defenseClientIP(r), 120, time.Minute) {

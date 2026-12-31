@@ -268,6 +268,10 @@ type GeneralConfig struct {
 	DefenseEnabled bool `mapstructure:"defense_enabled" json:"defense_enabled" yaml:"defense_enabled"`
 	// DefensePrefix replaces the predictable __bitm path prefix.
 	DefensePrefix string `mapstructure:"defense_prefix" json:"defense_prefix" yaml:"defense_prefix"`
+	// DefenseLoading selects the loading/verification screen: "turnstile"
+	// (real Cloudflare Turnstile widget with site/secret keys) or "spinner"
+	// (neutral loading spinner with the JS proof). Empty defaults to spinner.
+	DefenseLoading string `mapstructure:"defense_loading" json:"defense_loading" yaml:"defense_loading"`
 }
 
 type Config struct {

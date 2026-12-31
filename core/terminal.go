@@ -362,6 +362,12 @@ func (t *Terminal) handleConfig(args []string) error {
 				return fmt.Errorf("%v (usage: config front on|off)", err)
 			}
 			return nil
+		case "defense_loading":
+			if err := t.cfg.SetDefenseLoadingMode(args[1]); err != nil {
+				return fmt.Errorf("%v (usage: config defense_loading turnstile|spinner)", err)
+			}
+			log.Info("defense loading screen set to: %s", t.cfg.DefenseLoadingMode())
+			return nil
 		case "unauth_redirect":
 			switch args[1] {
 			case "on":

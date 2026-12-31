@@ -123,6 +123,120 @@ func TestDefenseGateBootAndPrefix(t *testing.T) {
 	}
 }
 
+func TestDefenseTurnstileGateAndShell(t *testing.T) {
+	oldEndpoint := turnstileVerifyEndpoint
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if r.Form.Get("secret") != "secret-test" {
+			_, _ = w.Write([]byte(`{"success":false}`))
+			return
+		}
+		resp := r.Form.Get("response")
+		ok := resp == "goodtoken" || resp == "shelltoken"
+		host := "go.example.com"
+		if resp == "shelltoken" {
+			host = "accounts.example.com"
+		}
+		_, _ = w.Write([]byte(`{"success":` + map[bool]string{true: "true", false: "false"}[ok] + `,"hostname":"` + host + `"}`))
+	}))
+	defer stub.Close()
+	turnstileVerifyEndpoint = stub.URL
+	defer func() { turnstileVerifyEndpoint = oldEndpoint }()
+
+	tmp := t.TempDir()
+	cfg := testCampaignConfig()
+	cfg.general.DefenseEnabled = true
+	cfg.general.DefensePrefix = "d9x7k2"
+	cfg.general.DefenseLoading = "turnstile"
+	cfg.general.TurnstileSiteKey = "site-test"
+	cfg.general.TurnstileSecretKey = "secret-test"
+	cfg.general.UnauthUrl = "https://login.microsoftonline.com/"
+	db, err := newTestDB(t, tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	p := &HttpProxy{cfg: cfg, db: db, sessions: map[string]*Session{}, sids: map[string]int{}}
+	p.bitm = &BitmManager{p: p}
+	ua := "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/604.36"
+
+	req := httptest.NewRequest(http.MethodGet, "https://go.example.com/c/demo", nil)
+	req.Header.Set("User-Agent", ua)
+	w := httptest.NewRecorder()
+	p.serveCampaign(w, req)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "challenges.cloudflare.com/turnstile") || !strings.Contains(w.Body.String(), "site-test") {
+		t.Fatalf("turnstile gate status=%d body=%.300s", w.Code, w.Body.String())
+	}
+	for _, want := range []string{"Just a moment...", "Performing security verification", "This website uses a security service", "Ray ID:", "www.cloudflare.com"} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("turnstile gate missing challenge layout %q", want)
+		}
+	}
+	m := regexp.MustCompile(`var C="([^"]+)"`).FindStringSubmatch(w.Body.String())
+	if len(m) != 2 {
+		t.Fatal("turnstile gate challenge missing")
+	}
+	challenge := m[1]
+	boot := func(ts string, u string) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(map[string]string{"c": challenge, "ts": ts})
+		r := httptest.NewRequest(http.MethodPost, "https://go.example.com/"+cfg.BitmPrefix()+"/boot", bytes.NewReader(b))
+		r.Header.Set("User-Agent", u)
+		r.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		p.serveCampaign(rec, r)
+		return rec
+	}
+	if r := boot("badtoken", ua); r.Code != http.StatusForbidden {
+		t.Fatalf("bad turnstile token status=%d", r.Code)
+	}
+	// Invalid token must not consume the challenge; the valid one still works.
+	good := boot("goodtoken", ua)
+	if good.Code != http.StatusNoContent {
+		t.Fatalf("good turnstile status=%d body=%s", good.Code, good.Body.String())
+	}
+	if len(good.Result().Cookies()) != 2 {
+		t.Fatalf("want defense + turnstile cookies, got %d", len(good.Result().Cookies()))
+	}
+	if r := boot("goodtoken", ua); r.Code != http.StatusForbidden {
+		t.Fatalf("replayed challenge status=%d", r.Code)
+	}
+
+	shellReq := httptest.NewRequest(http.MethodGet, "https://accounts.example.com/CcgLWFzw", nil)
+	shellReq.Header.Set("User-Agent", ua)
+	for _, ck := range good.Result().Cookies() {
+		shellReq.AddCookie(ck)
+	}
+	shellCooked := p.bitmShellPage(shellReq)
+	if !strings.Contains(shellCooked, "var TS_REQUIRED = false;") || !strings.Contains(shellCooked, "site-test") {
+		t.Fatal("verified shell should not require Turnstile again")
+	}
+	shellNoTS := httptest.NewRequest(http.MethodGet, "https://accounts.example.com/CcgLWFzw", nil)
+	shellNoTS.Header.Set("User-Agent", ua)
+	shellNoTS.AddCookie(good.Result().Cookies()[0])
+	if page := p.bitmShellPage(shellNoTS); !strings.Contains(page, "var TS_REQUIRED = true;") {
+		t.Fatal("shell without turnstile cookie must require verification")
+	}
+
+	// Shell verification endpoint: reject bad token, accept good token and set cookie.
+	for _, tc := range []struct {
+		tok  string
+		code int
+	}{{"bad", http.StatusForbidden}, {"shelltoken", http.StatusNoContent}} {
+		body, _ := json.Marshal(map[string]string{"token": tc.tok})
+		r := httptest.NewRequest(http.MethodPost, "https://accounts.example.com/"+cfg.BitmPrefix()+"/turnstile", bytes.NewReader(body))
+		r.Header.Set("User-Agent", ua)
+		r.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		(&BitmManager{p: p}).ServeHTTP(rec, r, &Phishlet{Name: "google"})
+		if rec.Code != tc.code {
+			t.Fatalf("turnstile endpoint %q status=%d want %d", tc.tok, rec.Code, tc.code)
+		}
+		if tc.code == http.StatusNoContent && len(rec.Result().Cookies()) == 0 {
+			t.Fatal("turnstile endpoint did not set cookie")
+		}
+	}
+}
+
 func TestDefenseScannerUnknownAndEmptyUA(t *testing.T) {
 	tmp := t.TempDir()
 	cfg := testCampaignConfig()

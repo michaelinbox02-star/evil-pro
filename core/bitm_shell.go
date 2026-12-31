@@ -18,8 +18,10 @@ const bitmShellHTML = `<!doctype html>
   #__ov{position:fixed;inset:0;z-index:2147483001;display:flex;align-items:center;justify-content:center;background:#fff;color:#5f6368;
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
   #__ov.hide{display:none}
-  #__ov .box{text-align:center;padding:0 24px}
+  #__ov .box{text-align:center;padding:0 8px;max-width:100%}
   #__ov .spin{width:28px;height:28px;margin:0 auto 14px;border:2px solid #e8eaed;border-top-color:#9aa0a6;border-radius:50%;animation:__bs .8s linear infinite}
+  #__ts{display:none;margin:0 0 10px}
+  #__ts.on{display:block}
   @keyframes __bs{to{transform:rotate(360deg)}}
   #__ov p{margin:0;font-size:14px;line-height:1.5;color:#5f6368}
   @media (prefers-color-scheme:dark){
@@ -46,7 +48,7 @@ const bitmShellHTML = `<!doctype html>
   }
 </style>
 </head><body>
-<div id="__ov" data-bm="1"><div class="box"><div class="spin"></div><p id="__ovt">Loading…</p></div></div>
+<div id="__ov" data-bm="1"><div class="box"><div id="__ovspin" class="spin"></div><div id="__ts"></div><p id="__ovt">Loading…</p></div></div>
 <canvas id="__cv" data-bm="1"></canvas>
 <input id="__kbd" data-bm="1" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-hidden="true" tabindex="-1">
 <script>
@@ -54,6 +56,10 @@ const bitmShellHTML = `<!doctype html>
   "use strict";
   var ov = document.getElementById("__ov"), ovt = document.getElementById("__ovt");
   var cv = document.getElementById("__cv"), ctx = null, kbd = document.getElementById("__kbd");
+  var TS_SITE = __BM_TS_SITE_JSON__;
+  var TS_VERIFY = __BM_TS_VERIFY_JSON__;
+  var TS_REQUIRED = __BM_TS_REQUIRED__;
+  var tsDone = false, tsWidget = null, tsWaits = 0;
   var ws, token = null, retry = null, base = null, castOn = false, fails = 0, watch = null;
   // when the network eats websockets the page falls back to polling; input then
   // goes over POST. Both transports carry the same messages.
@@ -252,6 +258,89 @@ const bitmShellHTML = `<!doctype html>
     }).catch(function () {}).then(function () {
       setTimeout(pollStep, castOn ? 120 : 900);
     });
+  }
+
+  function startConnect() {
+    connect();
+    try {
+      if (sameVisit && sessionStorage.getItem(modeKey) === "http") { setTimeout(useHTTP, 60); }
+    } catch (e) {}
+  }
+
+  function tsMsg(text) {
+    var m = document.getElementById("__ovt");
+    if (m) { m.textContent = text; }
+  }
+
+  function tsFail() {
+    if (tsDone) { return; }
+    tsMsg("Verification failed. Please refresh.");
+    if (window.turnstile && tsWidget !== null) {
+      try { window.turnstile.reset(tsWidget); } catch (e) {}
+    }
+  }
+
+  function tsVerify(tok) {
+    fetch(ORIGIN + TS_VERIFY, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: tok })
+    }).then(function (r) {
+      if (!r.ok) { tsFail(); return; }
+      tsDone = true;
+      var box = document.getElementById("__ts");
+      if (box) { box.classList.remove("on"); }
+      var sp = document.getElementById("__ovspin");
+      if (sp) { sp.style.display = ""; }
+      tsMsg("Loading…");
+      startConnect();
+    }).catch(tsFail);
+  }
+
+  function tsLoad() {
+    if (!window.turnstile || !window.turnstile.render) {
+      tsWaits++;
+      if (tsWaits > 120) { tsMsg("Unable to load verification. Please refresh."); return; }
+      setTimeout(tsLoad, 200);
+      return;
+    }
+    try {
+      tsWidget = window.turnstile.render("#__ts", {
+        sitekey: TS_SITE, action: "defense", theme: "auto",
+        callback: tsVerify,
+        "error-callback": tsFail,
+        "expired-callback": tsFail,
+        "timeout-callback": tsFail
+      });
+      tsMsg("Verifying you are human…");
+    } catch (e) {
+      tsWaits++;
+      if (tsWaits < 10) { setTimeout(tsLoad, 300); }
+      else { tsMsg("Unable to load verification. Please refresh."); }
+    }
+  }
+
+  function requireTurnstile() {
+    var sp = document.getElementById("__ovspin");
+    if (sp) { sp.style.display = "none"; }
+    var box = document.getElementById("__ts");
+    if (box) { box.classList.add("on"); }
+    tsMsg("Verifying you are human…");
+    if (window.turnstile && window.turnstile.render) { tsLoad(); return; }
+    var s = document.getElementById("__tsscript");
+    if (!s) {
+      s = document.createElement("script");
+      s.id = "__tsscript";
+      s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      s.async = true;
+      s.defer = true;
+      s.onload = function () { setTimeout(tsLoad, 50); };
+      s.onerror = function () { tsMsg("Unable to load verification. Please refresh."); };
+      document.head.appendChild(s);
+    } else {
+      setTimeout(tsLoad, 200);
+    }
   }
 
   function connect() {
@@ -1303,10 +1392,11 @@ const bitmShellHTML = `<!doctype html>
     ensureDocHandlers({ doc: document, win: window, frame: null, idx: -1, prefix: "" });
   }
 
-  connect();
-  try {
-    if (sameVisit && sessionStorage.getItem(modeKey) === "http") { setTimeout(useHTTP, 60); }
-  } catch (e) {}
+  if (TS_REQUIRED) {
+    requireTurnstile();
+  } else {
+    startConnect();
+  }
 
 })();
 </script>
