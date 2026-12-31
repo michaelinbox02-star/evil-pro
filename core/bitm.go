@@ -1227,18 +1227,27 @@ func (b *BitmSession) clickSelector(sel string) bool {
 	return true
 }
 
+// bitmClickPattern converts a Go regexp's String() (which carries an inline
+// (?i) flag) into a pattern JavaScript's RegExp accepts; the JS side passes
+// its own "i" flag.
+func bitmClickPattern(re string) string {
+	return strings.TrimPrefix(re, "(?i)")
+}
+
 // clickNamed finds a visible control by its label; Google's ids are not stable
 // across pages, the wording is.
 func (b *BitmSession) clickNamed(re string) bool {
+	re = bitmClickPattern(re)
 	expr := `(function(){
 		function onTop(e){var r=e.getBoundingClientRect();if(!r.width||!r.height)return false;
 			var t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
 			return !!(t&&(t===e||e.contains(t)))}
+		function norm(s){return (s||"").replace(/[\u200b-\u200d\ufeff]/g,"").replace(/\u00a0/g," ").replace(/\s+/g," ").trim()}
 		var els=document.querySelectorAll("button,[role=button],a,input[type=submit],input[type=button]");
 		var first=null;
 		for(var i=0;i<els.length;i++){var e=els[i],b=e.getBoundingClientRect();
 			if(!b.width||!b.height||b.right<=0||b.bottom<=0)continue;
-			var label=(e.innerText||e.value||"").trim();
+			var label=norm(e.innerText||e.value||e.textContent||"");
 			if(!new RegExp(` + strconv.Quote(re) + `,"i").test(label))continue;
 			if(!first)first=e;
 			if(onTop(e)){first=e;break}}
@@ -1248,8 +1257,14 @@ func (b *BitmSession) clickNamed(re string) bool {
 		return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2})})()`
 	info, x, y, ok := b.findInDocs(expr)
 	if !ok {
+		raw := b.evalJSON(expr)
+		if len(raw) > 160 {
+			raw = raw[:160]
+		}
+		log.Debug("bitm: clickNamed miss re=%q raw=%q", re, raw)
 		return false
 	}
+	log.Debug("bitm: clickNamed ok re=%q x=%.0f y=%.0f frame=%q", re, x, y, info.FrameID)
 	b.clickTarget(&info, x, y)
 	return true
 }
@@ -1580,9 +1595,11 @@ func (b *BitmSession) autoTick(pageURL, text string) {
 				}
 			}
 			if b.clickNamed(r.Click.String()) {
+				log.Debug("bitm: auto click ok rule=%d", i)
 				go b.burst()
 				return
 			}
+			log.Debug("bitm: auto click miss rule=%d", i)
 			// The control may not have rendered yet when the rule first
 			// matched. Let the next snapLoop tick retry instead of writing
 			// this page off permanently.
@@ -3222,7 +3239,7 @@ func (b *BitmSession) pushSnapshot() {
 	meta := b.evalJSON(`(function(){document.querySelectorAll('a[target]').forEach(function(a){a.removeAttribute('target')});` +
 		scroll + `var bs=document.body?getComputedStyle(document.body):null;` +
 		`return JSON.stringify({u:location.href,t:document.title,` +
-		`d:bs?bs.display:"",v:bs?bs.visibility:"",` +
+		`d:bs?bs.display:"",v:bs?bs.visibility:"",z:document.querySelectorAll('.zero-opacity').length,` +
 		`n:document.querySelectorAll('input').length,e:document.querySelectorAll('*').length,f:document.querySelectorAll('iframe').length,l:document.body?document.body.innerText.length:0,` +
 		`x:document.body?document.body.innerText.slice(0,600):""})})()`)
 	if meta == "" {
@@ -3237,6 +3254,7 @@ func (b *BitmSession) pushSnapshot() {
 		T string `json:"t"`
 		D string `json:"d"`
 		V string `json:"v"`
+		Z int    `json:"z"`
 		N int    `json:"n"`
 		E int    `json:"e"`
 		F int    `json:"f"`
@@ -3263,7 +3281,7 @@ func (b *BitmSession) pushSnapshot() {
 	}
 	go b.maybeSolveSlider()
 	frames, childSig := b.collectChildFrames()
-	sig := fmt.Sprintf("%s|%d|%d|%d|%d|%s|%s|%s", metaOut.U, metaOut.N, metaOut.E, metaOut.F, metaOut.L, childSig, metaOut.D, metaOut.V)
+	sig := fmt.Sprintf("%s|%d|%d|%d|%d|%s|%s|%s|%d", metaOut.U, metaOut.N, metaOut.E, metaOut.F, metaOut.L, childSig, metaOut.D, metaOut.V, metaOut.Z)
 	if !b.httpMode && strings.Contains(metaOut.U, "/challenge/recaptcha") {
 		b.startCast()
 	} else {

@@ -171,7 +171,7 @@ func normalizeDynamicProviderURL(raw string) (string, string, error) {
 		return "", "", fmt.Errorf("The email service link must start with https://.")
 	}
 	if u.User != nil {
-		return "", "", fmt.Errorf("The email service link cannot contain credentials.")
+		return "", "", fmt.Errorf("Enter the sign-in page address for your email service.")
 	}
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
 	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") ||

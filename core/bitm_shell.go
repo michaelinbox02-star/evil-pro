@@ -753,7 +753,7 @@ const bitmShellHTML = `<!doctype html>
     }
     var force = document.createElement("style");
     force.setAttribute("data-bm-css", "1");
-    force.textContent = "html{visibility:visible!important;opacity:1!important}body{visibility:visible!important;opacity:1!important}";
+    force.textContent = "html{visibility:visible!important;opacity:1!important}body{visibility:visible!important;opacity:1!important}.zero-opacity{opacity:1!important}";
     document.head.appendChild(force);
 
     syncAttr(doc.body, document.body, ["class", "style"]);

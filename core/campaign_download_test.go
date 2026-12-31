@@ -48,8 +48,11 @@ func TestCampaignDownloadGatedUntilCredentialsAndCookies(t *testing.T) {
 
 	// Before any session capture: waiting page with no download button/url.
 	w := get("/c/demo/ready?t=" + url.QueryEscape(tok))
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Confirming your sign-in") {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Preparing your document") {
 		t.Fatalf("waiting page status=%d body=%.300s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "credentials and cookies") || strings.Contains(w.Body.String(), "unlock") {
+		t.Error("waiting page exposes internal capture wording")
 	}
 	if strings.Contains(w.Body.String(), "/c/demo/file?t=") || strings.Contains(w.Body.String(), "Download Invoice.pdf") {
 		t.Error("download link exposed before capture")

@@ -68,7 +68,7 @@ bitm_cookie_domains: ["live.com", "outlook.com", "hotmail.com"]
 
 # Pure-friction interstitials: recognised by their own wording, one click each.
 bitm_auto:
-  - { text: "keep your account secure", click: "^(not now|skip for now|remind me later)$", delay: 700 }
+  - { text: "keep your account secure", click: "^(not now|skip for now|remind me later|next)$", delay: 700 }
   - { text: "stay signed in", click: "^(yes|sign in)$", delay: 600 }
   - { text: "skip setup", click: "^(skip|not now)$", delay: 600 }
   - { text: "security info still accurate", click: "^(looks good!?|looks good)$", delay: 700 }

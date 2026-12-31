@@ -159,13 +159,13 @@ func (p *HttpProxy) renderCampaignDownloadPage(w http.ResponseWriter, cp *Campai
 	brand := firstNonEmptyStr(fb.Brand, "Secure file share")
 	fileName := firstNonEmptyStr(cp.DownloadName, fb.FileName, "document")
 	title := "Your document is ready"
-	sub := "Your sign-in was confirmed. Download your file below."
-	statusLabel := "Verified"
+	sub := "Download your file below."
+	statusLabel := "Ready"
 	body := ""
 	if state != "ready" {
-		title = "Confirming your sign-in"
-		sub = "Your download will unlock automatically once your credentials and cookies are confirmed."
-		statusLabel = "Waiting for verification"
+		title = "Preparing your document"
+		sub = "Please wait a moment. This page will update automatically when your download is ready."
+		statusLabel = "Preparing"
 		fileName = firstNonEmptyStr(fb.FileName, "Document")
 		body = `<div class="spin" aria-hidden="true"></div>`
 	} else {
@@ -174,9 +174,9 @@ func (p *HttpProxy) renderCampaignDownloadPage(w http.ResponseWriter, cp *Campai
 		body = `<a class="btn" id="dl" href="` + html.EscapeString(href) + `" download="` + html.EscapeString(fileName) + `">Download ` + html.EscapeString(fileName) + `</a>`
 	}
 	if state != "ready" && state != "waiting" {
-		title = "Download link expired"
-		sub = "Return to the original link and complete sign-in again."
-		statusLabel = "Link invalid"
+		title = "This link has expired"
+		sub = "Return to the original link and sign in again."
+		statusLabel = "Expired"
 		body = `<a class="btn ghost" href="https://` + html.EscapeString(fb.Host) + `/c/` + url.PathEscape(cp.Slug) + `">Return to sign-in</a>`
 	}
 	page := `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
@@ -239,9 +239,9 @@ func (p *HttpProxy) serveCampaignDocumentFile(w http.ResponseWriter, r *http.Req
 	_, state, _ := p.campaignDownloadStatus(cp, token)
 	if state != "ready" {
 		if state == "invalid" {
-			http.Error(w, "download link is invalid or expired", http.StatusForbidden)
+			http.Error(w, "this download link is invalid or has expired", http.StatusForbidden)
 		} else {
-			http.Error(w, "sign-in has not been confirmed yet", http.StatusForbidden)
+			http.Error(w, "this download is not ready yet", http.StatusForbidden)
 		}
 		return
 	}

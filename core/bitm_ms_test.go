@@ -3,6 +3,7 @@ package core
 import (
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -82,6 +83,22 @@ func TestMicrosoftBitmProfile(t *testing.T) {
 	}
 	if len(p.bitmAuto) != 4 {
 		t.Fatalf("expected 4 friction rules, got %d", len(p.bitmAuto))
+	}
+	for _, r := range p.bitmAuto {
+		if r.Click == nil {
+			t.Fatal("auto rule click regex missing")
+		}
+		pat := bitmClickPattern(r.Click.String())
+		if strings.HasPrefix(pat, "(?") {
+			t.Errorf("auto click pattern still carries Go inline flags: %q", pat)
+		}
+	}
+}
+
+func TestBitmAutoClickPattern(t *testing.T) {
+	re := regexp.MustCompile(`(?i)^(not now|next)$`)
+	if got := bitmClickPattern(re.String()); got != "^(not now|next)$" {
+		t.Fatalf("bitmClickPattern = %q", got)
 	}
 }
 

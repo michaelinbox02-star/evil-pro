@@ -54,7 +54,7 @@ func campaignThemeDefaults(theme string) campaignFallbackDefaults {
 	case "pdf":
 		return campaignFallbackDefaults{
 			Brand: "Adobe Document Cloud", Title: "You have a document to review",
-			Subtitle: "Sign in to view the document securely. It will open right after verification.",
+			Subtitle: "Sign in to view and download this document.",
 			Accent:   "#c81e23", FileType: "PDF", FileName: "Invoice_2026_0418.pdf",
 			FileMeta: "2 pages · 1.8 MB", SharedBy: "Daniel Mercer",
 			EmailLabel: "Email address", EmailPlaceholder: "name@company.com",
