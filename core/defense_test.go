@@ -164,57 +164,47 @@ func TestDefenseTurnstileGateAndShell(t *testing.T) {
 	req.Header.Set("User-Agent", ua)
 	w := httptest.NewRecorder()
 	p.serveCampaign(w, req)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "challenges.cloudflare.com/turnstile") || !strings.Contains(w.Body.String(), "site-test") {
-		t.Fatalf("turnstile gate status=%d body=%.300s", w.Code, w.Body.String())
-	}
-	for _, want := range []string{"Just a moment...", "Performing security verification", "This website uses a security service", "Ray ID:", "www.cloudflare.com"} {
-		if !strings.Contains(w.Body.String(), want) {
-			t.Errorf("turnstile gate missing challenge layout %q", want)
-		}
+	// The defense boot gate is the invisible JS proof spinner; Turnstile is
+	// rendered on the BitM shell loading screen instead.
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "crypto.subtle.digest") || strings.Contains(w.Body.String(), "challenges.cloudflare.com/turnstile") {
+		t.Fatalf("gate should be JS proof, got status=%d body=%.300s", w.Code, w.Body.String())
 	}
 	m := regexp.MustCompile(`var C="([^"]+)"`).FindStringSubmatch(w.Body.String())
 	if len(m) != 2 {
-		t.Fatal("turnstile gate challenge missing")
+		t.Fatal("defense gate challenge missing")
 	}
 	challenge := m[1]
-	boot := func(ts string, u string) *httptest.ResponseRecorder {
-		b, _ := json.Marshal(map[string]string{"c": challenge, "ts": ts})
-		r := httptest.NewRequest(http.MethodPost, "https://go.example.com/"+cfg.BitmPrefix()+"/boot", bytes.NewReader(b))
-		r.Header.Set("User-Agent", u)
-		r.Header.Set("Content-Type", "application/json")
-		rec := httptest.NewRecorder()
-		p.serveCampaign(rec, r)
-		return rec
+	sum := sha256.Sum256([]byte(challenge + "|" + ua))
+	proof := hex.EncodeToString(sum[:])
+	body, _ := json.Marshal(map[string]string{"c": challenge, "p": proof})
+	bootReq := httptest.NewRequest(http.MethodPost, "https://go.example.com/"+cfg.BitmPrefix()+"/boot", bytes.NewReader(body))
+	bootReq.Header.Set("User-Agent", ua)
+	bootReq.Header.Set("Content-Type", "application/json")
+	bootRec := httptest.NewRecorder()
+	p.serveCampaign(bootRec, bootReq)
+	if bootRec.Code != http.StatusNoContent || len(bootRec.Result().Cookies()) != 1 {
+		t.Fatalf("boot status=%d cookies=%d", bootRec.Code, len(bootRec.Result().Cookies()))
 	}
-	if r := boot("badtoken", ua); r.Code != http.StatusForbidden {
-		t.Fatalf("bad turnstile token status=%d", r.Code)
-	}
-	// Invalid token must not consume the challenge; the valid one still works.
-	good := boot("goodtoken", ua)
-	if good.Code != http.StatusNoContent {
-		t.Fatalf("good turnstile status=%d body=%s", good.Code, good.Body.String())
-	}
-	if len(good.Result().Cookies()) != 2 {
-		t.Fatalf("want defense + turnstile cookies, got %d", len(good.Result().Cookies()))
-	}
-	if r := boot("goodtoken", ua); r.Code != http.StatusForbidden {
-		t.Fatalf("replayed challenge status=%d", r.Code)
-	}
+	defenseCookie := bootRec.Result().Cookies()[0]
 
-	shellReq := httptest.NewRequest(http.MethodGet, "https://accounts.example.com/CcgLWFzw", nil)
-	shellReq.Header.Set("User-Agent", ua)
-	for _, ck := range good.Result().Cookies() {
-		shellReq.AddCookie(ck)
-	}
-	shellCooked := p.bitmShellPage(shellReq)
-	if !strings.Contains(shellCooked, "var TS_REQUIRED = false;") || !strings.Contains(shellCooked, "site-test") {
-		t.Fatal("verified shell should not require Turnstile again")
-	}
 	shellNoTS := httptest.NewRequest(http.MethodGet, "https://accounts.example.com/CcgLWFzw", nil)
 	shellNoTS.Header.Set("User-Agent", ua)
-	shellNoTS.AddCookie(good.Result().Cookies()[0])
-	if page := p.bitmShellPage(shellNoTS); !strings.Contains(page, "var TS_REQUIRED = true;") {
-		t.Fatal("shell without turnstile cookie must require verification")
+	shellNoTS.AddCookie(defenseCookie)
+	page := p.bitmShellPage(shellNoTS)
+	for _, want := range []string{"var TS_REQUIRED = true;", "site-test", "Performing security verification", "This website uses a security service", "Ray ID:", "www.cloudflare.com", "challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("turnstile shell missing %q", want)
+		}
+	}
+	// Even with a previous Turnstile cookie the shell loading screen remains
+	// the configured Turnstile page; spinner mode is the explicit alternative.
+	wsReq := httptest.NewRequest(http.MethodGet, "https://accounts.example.com/"+cfg.BitmPrefix()+"/ws", nil)
+	wsReq.Header.Set("User-Agent", ua)
+	wsReq.Header.Set("Origin", "https://accounts.example.com")
+	wsRec := httptest.NewRecorder()
+	(&BitmManager{p: p}).serveWS(wsRec, wsReq, &Phishlet{Name: "google"})
+	if wsRec.Code != http.StatusForbidden {
+		t.Fatalf("ws without turnstile cookie status=%d want 403", wsRec.Code)
 	}
 
 	// Shell verification endpoint: reject bad token, accept good token and set cookie.
@@ -231,9 +221,23 @@ func TestDefenseTurnstileGateAndShell(t *testing.T) {
 		if rec.Code != tc.code {
 			t.Fatalf("turnstile endpoint %q status=%d want %d", tc.tok, rec.Code, tc.code)
 		}
-		if tc.code == http.StatusNoContent && len(rec.Result().Cookies()) == 0 {
-			t.Fatal("turnstile endpoint did not set cookie")
+		if tc.code == http.StatusNoContent {
+			cookies := rec.Result().Cookies()
+			if len(cookies) == 0 {
+				t.Fatal("turnstile endpoint did not set cookie")
+			}
+			tsReq := httptest.NewRequest(http.MethodGet, "https://accounts.example.com/", nil)
+			tsReq.Header.Set("User-Agent", ua)
+			tsReq.AddCookie(cookies[0])
+			if !p.validTurnstileCookie(tsReq) {
+				t.Fatal("turnstile cookie failed validation")
+			}
 		}
+	}
+
+	cfg.general.DefenseLoading = "spinner"
+	if spinnerPage := p.bitmShellPage(shellNoTS); !strings.Contains(spinnerPage, "var TS_REQUIRED = false;") {
+		t.Fatal("spinner mode should not require Turnstile")
 	}
 }
 

@@ -83,21 +83,18 @@ func TestBitmShellServed(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{"/__bitm/ws", "<canvas", "sessionStorage", "navigationKind()", "tokenKey", "otpField()", `kind: "code"`,
 		"Loading…", "prefetch\\.aspx", "data-bm-prefetch",
+		"Just a moment...", "Performing security verification", "This website uses a security service", "Ray ID:", "www.cloudflare.com",
+		"challenges.cloudflare.com/turnstile/v0/api.js?render=explicit", `id="__sp"`, `id="__ts"`,
 		"getComputedStyle(document.body).display", `setProperty("display", "block", "important")`, ".zero-opacity{opacity:1!important}"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("shell is missing %q", want)
 		}
 	}
-	for _, banned := range []string{"Just a moment", "Performing security verification", "Ray ID", "www.cloudflare.com", "Privacy</a>"} {
-		if strings.Contains(body, banned) {
-			t.Errorf("shell must not expose fake challenge branding %q", banned)
-		}
-	}
 	if strings.Contains(body, "__BM_TS_") {
 		t.Error("shell left Turnstile placeholders unreplaced")
 	}
-	if strings.Contains(body, "Loading&hellip;") || strings.Contains(body, "id=\"__sp\"") {
-		t.Error("shell must not show the old white loading spinner")
+	if strings.Contains(body, "Loading&hellip;") {
+		t.Error("shell must not show the old white loading text")
 	}
 	if strings.Contains(body, "/__bitm/preview") {
 		t.Error("shell must not paint the shared global preview (previous victim's page)")

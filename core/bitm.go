@@ -245,13 +245,11 @@ func (m *BitmManager) ServeHTTP(w http.ResponseWriter, r *http.Request, pl *Phis
 		if m.p.defenseMaybeGate(w, r) {
 			return
 		}
-		if m.p.serveTurnstileGateIfNeeded(w, r) {
-			return
-		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	w.Header().Set("Referrer-Policy", m.p.defenseReferrerPolicy())
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
 	if m.p != nil {
@@ -530,9 +528,6 @@ func (m *BitmManager) serveTakeover(w http.ResponseWriter, r *http.Request, pl *
 		if m.p.defenseMaybeGate(w, r) {
 			return
 		}
-		if m.p.serveTurnstileGateIfNeeded(w, r) {
-			return
-		}
 	}
 	tok := r.URL.Query().Get("t")
 	if tok == "" {
@@ -586,7 +581,7 @@ func (m *BitmManager) serveTakeover(w http.ResponseWriter, r *http.Request, pl *
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
-	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Referrer-Policy", m.p.defenseReferrerPolicy())
 	if m.p != nil {
 		_, _ = w.Write([]byte(m.p.bitmShellPage(r)))
 	} else {

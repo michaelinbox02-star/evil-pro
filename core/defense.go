@@ -504,17 +504,6 @@ func (p *HttpProxy) defenseRateAllow(key string, limit int, window time.Duration
 	return p.defense.rateAllow(key, limit, window)
 }
 
-// serveTurnstileGateIfNeeded serves the real Turnstile page (styled as the
-// Cloudflare verification screen) when the Turnstile loading mode is active but
-// the visitor does not yet hold a valid Turnstile proof cookie.
-func (p *HttpProxy) serveTurnstileGateIfNeeded(w http.ResponseWriter, r *http.Request) bool {
-	if p == nil || p.cfg == nil || !p.cfg.DefenseTurnstileActive() || p.validTurnstileCookie(r) {
-		return false
-	}
-	p.serveDefenseGate(w, r)
-	return true
-}
-
 func (p *HttpProxy) defenseReferrerPolicy() string {
 	if p != nil && p.cfg != nil && p.cfg.DefenseTurnstileActive() {
 		// Turnstile validates the embedding origin from the Referer header.
@@ -539,51 +528,6 @@ func (p *HttpProxy) serveDefenseGate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", p.defenseReferrerPolicy())
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodHead {
-		return
-	}
-	if p.cfg.DefenseTurnstileActive() {
-		cq, _ := json.Marshal(challenge)
-		bq, _ := json.Marshal(bootPath)
-		sq, _ := json.Marshal(strings.TrimSpace(p.cfg.GetTurnstileSiteKey()))
-		page := `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-			`<meta name="robots" content="noindex,nofollow"><title>Just a moment...</title><style>` +
-			`html,body{margin:0}*{box-sizing:border-box}` +
-			`body{min-height:100vh;background:#fff;color:#0a0a0a;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.15}` +
-			`.main-wrapper{display:flex;flex-direction:column;align-items:center;min-height:100vh}` +
-			`.main-content{margin:8rem auto 0;padding:0 2rem;width:100%;max-width:60rem}` +
-			`h1{margin:0;line-height:125%;font-size:2.5rem;font-weight:600;color:#0a0a0a;overflow-wrap:anywhere}` +
-			`h2{margin:8px 0;line-height:125%;font-size:1.5rem;font-weight:600;color:#0a0a0a}` +
-			`p{margin:2rem 0 .5rem;line-height:150%;font-size:1rem;font-weight:300;color:#595959}` +
-			`#ts{margin:2rem 0 .5rem;min-height:65px;display:flex;justify-content:center}` +
-			`.footer{margin:auto auto 0;padding:0 2rem 1rem;width:100%;max-width:60rem;line-height:1.125rem;font-size:.75rem}` +
-			`.footer-inner{display:flex;justify-content:center;border-top:1px solid #d9d9d9;padding:1rem 0}` +
-			`.footer-wrapper{text-align:center}.ray-id{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}` +
-			`.footer-link-wrapper{display:flex;gap:8px;align-items:center;justify-content:center}` +
-			`.footer-divider{border:1px solid #d9d9d9;height:12px}` +
-			`a{color:#0051c3;font-size:.75rem;text-decoration:underline}a:hover{color:#003681}` +
-			`a:focus-visible{outline:2px solid #0051c3;outline-offset:2px;border-radius:2px}` +
-			`@media (max-width:720px){.main-content{margin-top:4rem;padding:0 1rem}.footer{padding:0 1rem}h1{font-size:2rem}h2{font-size:1.25rem}}` +
-			`@media (prefers-color-scheme:dark){body{background:#000;color:#f2f2f2}h1,h2{color:#f2f2f2}p{color:#b6b6b6}a{color:#82b6ff}a:hover{color:#b9d6ff}.footer-inner{border-top-color:#f2f2f2}.footer-divider{border-color:#f2f2f2}}` +
-			`</style></head><body><div class="main-wrapper" role="main"><div class="main-content">` +
-			`<h1 id="cfhost"></h1><h2>Performing security verification</h2>` +
-			`<p id="msg">This website uses a security service to protect against malicious bots. This page is displayed while the website verifies you are not a bot.</p>` +
-			`<div id="ts"></div></div>` +
-			`<div class="footer" role="contentinfo"><div class="footer-inner"><div class="footer-wrapper">` +
-			`<div><div class="ray-id">Ray ID: <code id="cfray"></code></div></div>` +
-			`<div class="footer-link-wrapper"><span class="footer-text">Performance and Security by <a rel="noopener noreferrer" href="https://www.cloudflare.com?utm_source=challenge&amp;utm_campaign=m" target="_blank" aria-label="Cloudflare, opens in a new tab">Cloudflare</a></span>` +
-			`<span class="footer-divider"></span><a target="_blank" rel="noopener noreferrer" href="https://www.cloudflare.com/privacypolicy/" aria-label="Privacy, opens in a new tab" class="footer-text">Privacy</a></div>` +
-			`</div></div></div></div>` +
-			`<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script><script>` +
-			`(function(){var C=` + string(cq) + `,B=` + string(bq) + `,S=` + string(sq) + `,wd=null,fails=0,waits=0,msg=document.getElementById("msg");` +
-			`var host=document.getElementById("cfhost");if(host){host.textContent=location.hostname}` +
-			`var ray=document.getElementById("cfray");if(ray){var b=new Uint8Array(8);if(window.crypto&&crypto.getRandomValues){crypto.getRandomValues(b)}else{for(var i=0;i<8;i++){b[i]=Math.floor(Math.random()*256)}}var hx="";for(var j=0;j<8;j++){hx+=("0"+b[j].toString(16)).slice(-2)}ray.textContent=hx}` +
-			`function retry(){fails++;if(fails>3){msg.textContent="Verification failed. Please refresh.";return}if(window.turnstile&&wd!==null){try{window.turnstile.reset(wd)}catch(e){}}}` +
-			`function ok(tok){fetch(B,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({c:C,ts:tok})}).then(function(r){if(r.ok){location.reload();return}retry()}).catch(retry)}` +
-			`function start(){if(!window.turnstile||!window.turnstile.render){waits++;if(waits>120){msg.textContent="Unable to load verification. Please refresh.";return}setTimeout(start,200);return}` +
-			`var dark=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches;` +
-			`try{wd=window.turnstile.render("#ts",{sitekey:S,action:"defense",theme:dark?"dark":"light",callback:ok,"error-callback":retry,"expired-callback":retry,"timeout-callback":retry})}catch(e){waits++;if(waits<10){setTimeout(start,300)}else{msg.textContent="Unable to load verification. Please refresh."}}}` +
-			`setTimeout(start,120)})();</script></body></html>`
-		_, _ = io.WriteString(w, page)
 		return
 	}
 	cq, _ := json.Marshal(challenge)
@@ -622,30 +566,17 @@ func (p *HttpProxy) handleDefenseBoot(w http.ResponseWriter, r *http.Request) bo
 		return true
 	}
 	var in struct {
-		C  string `json:"c"`
-		P  string `json:"p"`
-		TS string `json:"ts"`
+		C string `json:"c"`
+		P string `json:"p"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, defenseChallengeSize)
-	decoded := json.NewDecoder(r.Body).Decode(&in) == nil
-	ok := false
-	if decoded {
-		if p.cfg.DefenseTurnstileActive() {
-			ok = p.verifyDefenseTurnstile(r, in.C, in.TS)
-		} else {
-			ok = p.verifyDefenseProof(r, in.C, in.P)
-		}
-	}
-	if !ok {
+	if json.NewDecoder(r.Body).Decode(&in) != nil || !p.verifyDefenseProof(r, in.C, in.P) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = io.WriteString(w, `{"t":"forbidden"}`)
 		return true
 	}
 	p.setDefenseCookie(w, r)
-	if p.cfg.DefenseTurnstileActive() {
-		p.setTurnstileCookie(w, r)
-	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
 	return true
@@ -730,11 +661,7 @@ func (p *HttpProxy) bitmShellPage(reqs ...*http.Request) string {
 		verifyPath = p.cfg.BitmPath("turnstile")
 		if p.cfg.DefenseTurnstileActive() {
 			site = strings.TrimSpace(p.cfg.GetTurnstileSiteKey())
-			var r *http.Request
-			if len(reqs) > 0 {
-				r = reqs[0]
-			}
-			tsRequired = r == nil || !p.validTurnstileCookie(r)
+			tsRequired = true
 		}
 	}
 	page := bitmShellHTML
