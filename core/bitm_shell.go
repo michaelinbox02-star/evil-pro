@@ -682,6 +682,24 @@ const bitmShellHTML = `<!doctype html>
     // the vendor's scripts must not run here; the viewer is inert by design
     var junk = doc.querySelectorAll("script, noscript, link[as=script], link[rel=modulepreload], meta[http-equiv]");
     for (var jx = 0; jx < junk.length; jx++) { junk[jx].parentNode.removeChild(junk[jx]); }
+    // Microsoft's login page includes a hidden prefetch.aspx iframe beacon.
+    // Mobile Safari/Chrome treats its empty attachment response as a download
+    // ("Prefetch.aspx"), so deactivate those elements before mounting.
+    var pfNodes = doc.querySelectorAll('iframe[src], img[src], object[data], embed[src], link[href]');
+    for (var px = 0; px < pfNodes.length; px++) {
+      var pn = pfNodes[px], pa = "";
+      if (pn.tagName === "IMG" || pn.tagName === "IFRAME" || pn.tagName === "EMBED") { pa = pn.getAttribute("src") || ""; }
+      else if (pn.tagName === "OBJECT") { pa = pn.getAttribute("data") || ""; }
+      else if (pn.tagName === "LINK") { pa = pn.getAttribute("href") || ""; }
+      if (!/prefetch\.aspx/i.test(pa)) { continue; }
+      if (pn.tagName === "IFRAME") {
+        pn.removeAttribute("src");
+        pn.setAttribute("data-bm-prefetch", "1");
+        pn.style.display = "none";
+      } else if (pn.parentNode) {
+        pn.parentNode.removeChild(pn);
+      }
+    }
     // AAD's no-JavaScript warning is not meaningful in the mirror (the remote
     // browser is the one executing the login). Remove just those text nodes so
     // a stale/no-JS fallback does not scare the victim.

@@ -176,6 +176,8 @@ type Campaign struct {
 	Front                    string                      `mapstructure:"front" json:"front" yaml:"front"`
 	FrontWorker              string                      `mapstructure:"front_worker" json:"front_worker" yaml:"front_worker"`
 	FrontURL                 string                      `mapstructure:"front_url" json:"front_url" yaml:"front_url"`
+	DownloadFile             string                      `mapstructure:"download_file" json:"download_file" yaml:"download_file"`
+	DownloadName             string                      `mapstructure:"download_name" json:"download_name" yaml:"download_name"`
 	Links                    []CampaignLink              `mapstructure:"links" json:"links" yaml:"links"`
 }
 

@@ -306,6 +306,11 @@ function mgCampaignModal(c) {
     '<div class="row">' + fld('Footer', 'cFooter', c.fallback_footer || '') + fld('Accent color', 'cAccent', c.fallback_accent || '#107c41', '#107c41') + '</div>' +
     '<div class="row">' + fld('Logo URL or preset (optional)', 'cLogo', c.fallback_logo || '', '') + fld('Background blur (1-40 px)', 'cBlur', c.fallback_bg_blur || 10, '10') + fld('Background dim (1-95 %)', 'cDim', c.fallback_bg_dim || 35, '35') + '</div>' +
     '<div class="field"><label>Upload background image (PNG, JPEG, WebP, GIF, max 4 MB)</label>' + bgPreview + '<input type="file" id="cBgFile" accept="image/png,image/jpeg,image/webp,image/gif">' + bgRemove + '<span class="hint">Overrides the theme scene. Blur and dim still apply.</span></div>' +
+    '<div class="field"><label>Document download after capture</label>' +
+      (c.has_download ? '<div class="hint" style="margin-bottom:6px">Current: <b>' + esc(c.download_name || 'document') + '</b>. This file is only offered after credentials and cookies are captured.</div>' : '<span class="hint">Optional. Victims only see the download after credentials and cookies are captured; it is never exposed before that.</span>') +
+      '<input type="file" id="cDocFile">' +
+      (c.has_download ? '<label class="switch" style="margin-top:8px"><input type="checkbox" id="cDocRemove"><span class="track"></span><span class="muted">Remove document</span></label>' : '') +
+    '</div>' +
     '<div class="field"><label>Custom CSS (advanced)</label><textarea id="cCSS" rows="5" spellcheck="false" style="font-family:var(--mono);font-size:12px" placeholder=".card { border-radius: 4px; }">' + esc(c.fallback_css || '') + '</textarea></div>' +
     sec('Unknown provider capture') +
     '<label class="switch mb14"><input type="checkbox" id="cDynamic"' + (c.dynamic_capture ? ' checked' : '') + '><span class="track"></span><span class="muted">Enable dynamic provider capture (second page: common providers + custom email service link)</span></label>' +
@@ -610,6 +615,13 @@ Object.assign(ACTIONS, {
           await API.post(ep('campaigns/' + enc(slug) + '/background'), { data: dataUrl, filename: fileEl.files[0].name });
         } else if (removeEl && removeEl.checked) {
           await API.post(ep('campaigns/' + enc(slug) + '/background'), { remove: true });
+        }
+        var docEl = document.getElementById('cDocFile');
+        var docRemove = document.getElementById('cDocRemove');
+        if (docEl && docEl.files && docEl.files[0]) {
+          await API.postRaw(ep('campaigns/' + enc(slug) + '/document?name=' + encodeURIComponent(docEl.files[0].name)), docEl.files[0]);
+        } else if (docRemove && docRemove.checked) {
+          await API.del(ep('campaigns/' + enc(slug) + '/document'));
         }
         toast('campaign saved', 'ok'); closeModal(); mgRefresh();
       } catch (e) { fail(e.message || String(e)); }

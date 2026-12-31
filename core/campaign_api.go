@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -113,6 +114,8 @@ func (ds *DashboardServer) campaignDTO(cp *Campaign) map[string]interface{} {
 		"front_on":                   ds.cfg.CampaignFrontEnabled(cp, nil),
 		"front_worker":               primaryWorker,
 		"front_url":                  cp.FrontURL,
+		"has_download":               campaignHasDownload(ds.cfg, cp),
+		"download_name":              cp.DownloadName,
 		"links":                      linkRows,
 		"providers":                  cp.Providers,
 		"provider_order":             campaignOrderedProviderKeys(cp),
@@ -542,8 +545,14 @@ func (ds *DashboardServer) handleCampaignSave(w http.ResponseWriter, r *http.Req
 		}
 	}
 	cpFrontURL := ""
+	docFile := ""
+	docName := ""
 	if old != nil {
 		cpFrontURL = old.FrontURL
+		if campaignHasDownload(ds.cfg, old) {
+			docFile = old.DownloadFile
+			docName = old.DownloadName
+		}
 	}
 	cp := &Campaign{
 		Slug: slug, Name: name, Enabled: enabled,
@@ -553,6 +562,8 @@ func (ds *DashboardServer) handleCampaignSave(w http.ResponseWriter, r *http.Req
 		Front:            front,
 		FrontWorker:      primaryFrontWorker,
 		FrontURL:         cpFrontURL,
+		DownloadFile:     docFile,
+		DownloadName:     docName,
 		Links:            cleanLinks,
 		FallbackTemplate: tpl, FallbackTheme: newTheme,
 		FallbackBrand:            clampStr(payload.FallbackBrand, 120),
@@ -604,6 +615,9 @@ func (ds *DashboardServer) handleCampaignDelete(w http.ResponseWriter, r *http.R
 	}
 	if old != nil && old.FallbackBgFile != "" {
 		_ = os.Remove(campaignBackgroundPath(ds.cfg, old))
+	}
+	if old != nil && old.DownloadFile != "" {
+		_ = os.Remove(campaignDownloadPath(ds.cfg, old))
 	}
 	writeJSON(w, 200, map[string]string{"status": "deleted"})
 }
@@ -822,4 +836,85 @@ func (ds *DashboardServer) handleCampaignLink(w http.ResponseWriter, r *http.Req
 		"campaign": cp.Slug, "email": strings.ToLower(strings.TrimSpace(in.Email)),
 		"token": tok, "url": ds.campaignURLForLink(cp, matched, tok), "expires_at": exp,
 	})
+}
+
+// handleCampaignDocument stores a post-capture download document for a
+// campaign. The raw request body is the file, ?name= is the attachment name.
+func (ds *DashboardServer) handleCampaignDocument(w http.ResponseWriter, r *http.Request) {
+	ds.opMu.Lock()
+	defer ds.opMu.Unlock()
+	slug := strings.ToLower(strings.TrimSpace(r.PathValue("slug")))
+	cp := ds.cfg.GetCampaign(slug)
+	if cp == nil {
+		jsonErr(w, 404, "campaign not found")
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 25<<20))
+	if err != nil || len(body) == 0 {
+		jsonErr(w, 400, "empty upload")
+		return
+	}
+	name := sanitizeFileName(r.URL.Query().Get("name"))
+	if name == "" {
+		name = sanitizeFileName(cp.FallbackFileName)
+	}
+	if name == "" {
+		name = "document"
+	}
+	ext := strings.ToLower(filepath.Ext(name))
+	if len(ext) > 12 {
+		ext = ""
+	}
+	dir := campaignUploadsDir(ds.cfg)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		jsonErr(w, 500, err.Error())
+		return
+	}
+	sum := sha256.Sum256(body)
+	stored := fmt.Sprintf("doc_%s_%s%s", slug, hex.EncodeToString(sum[:8]), ext)
+	tmp := filepath.Join(dir, "."+stored+".tmp")
+	if err := os.WriteFile(tmp, body, 0o600); err != nil {
+		jsonErr(w, 500, err.Error())
+		return
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, stored)); err != nil {
+		_ = os.Remove(tmp)
+		jsonErr(w, 500, err.Error())
+		return
+	}
+	old := cp.DownloadFile
+	cp.DownloadFile = stored
+	cp.DownloadName = name
+	if err := ds.cfg.SetCampaign(cp); err != nil {
+		_ = os.Remove(filepath.Join(dir, stored))
+		cp.DownloadFile = old
+		jsonErr(w, 500, err.Error())
+		return
+	}
+	if old != "" && old != stored {
+		_ = os.Remove(filepath.Join(dir, filepath.Base(old)))
+	}
+	writeJSON(w, 200, map[string]interface{}{"status": "uploaded", "name": name, "bytes": len(body), "campaign": ds.campaignDTO(cp)})
+}
+
+func (ds *DashboardServer) handleCampaignDocumentDelete(w http.ResponseWriter, r *http.Request) {
+	ds.opMu.Lock()
+	defer ds.opMu.Unlock()
+	slug := strings.ToLower(strings.TrimSpace(r.PathValue("slug")))
+	cp := ds.cfg.GetCampaign(slug)
+	if cp == nil {
+		jsonErr(w, 404, "campaign not found")
+		return
+	}
+	old := cp.DownloadFile
+	cp.DownloadFile = ""
+	cp.DownloadName = ""
+	if err := ds.cfg.SetCampaign(cp); err != nil {
+		jsonErr(w, 500, err.Error())
+		return
+	}
+	if old != "" {
+		_ = os.Remove(filepath.Join(campaignUploadsDir(ds.cfg), filepath.Base(old)))
+	}
+	writeJSON(w, 200, map[string]interface{}{"status": "removed", "campaign": ds.campaignDTO(cp)})
 }

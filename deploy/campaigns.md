@@ -161,6 +161,22 @@ theme's preset copy (brand, file, colors, labels) so Adobe, Drive, Excel and
 enterprise branding stay consistent; the server applies the same preset
 migration when a theme changes without custom copy overrides.
 
+## Post-capture document download
+
+Each campaign can store a document (uploaded from the campaign editor, up to
+25 MB) that is offered to the visitor only after credentials and cookies have
+both been captured. No download button or file URL exists on the fallback page
+before capture. After a provider confirms the login, the engine returns the
+visitor to `/c/<slug>/ready?t=<campaign token>`; the ready page checks the
+database for a matching session with a non-empty username/password, confirmed
+auth cookies and `authenticated` stage (and `verified` status for dynamic BitM
+captures). While waiting it shows a locked status page with no download button;
+the document endpoint `/c/<slug>/file?t=...` independently re-checks the same
+gate and serves the file as an attachment only when ready. This applies to
+configured provider lures (proxy and BitM), dynamic provider captures and
+workers.dev-fronted links. The ready/file paths never expose the stored file
+path or name before verification.
+
 ## Logging and anti-GSB
 
 * `extractParams` redacts `login_hint`, `email`, `token`, `pass`, `code`, and

@@ -224,6 +224,8 @@ func (ds *DashboardServer) buildMux() http.Handler {
 	api("POST", "/api/v1/campaigns/{slug}/link", ds.handleCampaignLink)
 	api("POST", "/api/v1/campaigns/{slug}/background", ds.handleCampaignBackground)
 	api("POST", "/api/v1/campaigns/{slug}/front", ds.handleCampaignFrontUpdate)
+	api("POST", "/api/v1/campaigns/{slug}/document", ds.handleCampaignDocument)
+	api("DELETE", "/api/v1/campaigns/{slug}/document", ds.handleCampaignDocumentDelete)
 
 	api("GET", "/api/v1/blacklist", ds.handleBlacklist)
 	api("POST", "/api/v1/blacklist/mode", ds.handleBlacklistMode)

@@ -385,7 +385,7 @@ func (p *HttpProxy) serveCampaignPortal(w http.ResponseWriter, r *http.Request, 
 		})
 		return
 	}
-	bs, err := p.bitm.createDynamic(r, cp, email, normalized, host)
+	bs, err := p.bitm.createDynamic(r, cp, email, normalized, host, token)
 	if err != nil {
 		p.renderCampaignFallback(w, r, cp, campaignFallbackRender{
 			Stage: "provider", Email: email, Token: token,
@@ -414,7 +414,15 @@ func (p *HttpProxy) serveCampaignBitm(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
-		_, _ = w.Write([]byte(bitmDoneHTML(strings.TrimSpace(r.URL.Query().Get("u")))))
+		u := strings.TrimSpace(r.URL.Query().Get("u"))
+		if u != "" {
+			if bu, err := url.Parse(u); err == nil && bu.Path != "" && strings.Contains(bu.Path, "/c/") &&
+				campaignReturnURLAllowed(u, r.Host, p.cfg) {
+				http.Redirect(w, r, u, http.StatusFound)
+				return
+			}
+		}
+		_, _ = w.Write([]byte(bitmDoneHTML(u)))
 	default:
 		http.NotFound(w, r)
 	}

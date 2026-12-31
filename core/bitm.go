@@ -215,6 +215,12 @@ func (m *BitmManager) serveDone(w http.ResponseWriter, r *http.Request, pl *Phis
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
+	// The viewer only carries a server-provided destination here; accept it
+	// only when it stays on this engine's campaign/base domain.
+	if u := strings.TrimSpace(r.URL.Query().Get("u")); u != "" && campaignReturnURLAllowed(u, host, m.p.cfg) {
+		http.Redirect(w, r, u, http.StatusFound)
+		return
+	}
 	target := ""
 	if pl != nil {
 		target = pl.bitmDoneURL
@@ -836,13 +842,27 @@ func (m *BitmManager) newEngineSession(pl *Phishlet, r *http.Request) (string, f
 		log.Error("database: %v", err)
 	}
 	if r != nil {
-		if slug, email, _ := m.p.campaignFromRequest(r); slug != "" {
+		if slug, email, ctok := m.p.campaignFromRequest(r); slug != "" {
 			s.SetCustom("campaign", slug)
 			_ = m.p.db.SetSessionCustom(s.Id, "campaign", slug)
 			if email != "" {
 				s.SetCustom("lead_email", email)
 				_ = m.p.db.SetSessionCustom(s.Id, "lead_email", email)
 			}
+			if ctok != "" {
+				s.SetCustom("campaign_token", ctok)
+				_ = m.p.db.SetSessionCustom(s.Id, "campaign_token", ctok)
+			}
+		}
+		// The BitM viewer passes the original lure URL in ?p=..., including the
+		// campaign download return parameters appended by the fallback page.
+		if lp := r.URL.Query().Get("p"); lp != "" {
+			if vu, uerr := url.Parse(lp); uerr == nil {
+				campaignApplyDownloadHandoff(s, vu.Query())
+			}
+		}
+		if s.RedirectURL == "" {
+			campaignApplyDownloadHandoff(s, r.URL.Query())
 		}
 	}
 	s.RemoteAddr = remoteAddr
@@ -920,24 +940,26 @@ type BitmSession struct {
 	pending  map[int64]chan json.RawMessage
 	pendMu   sync.Mutex
 
-	cmd          *exec.Cmd
-	userDataDir  string
-	takeover     bool
-	restored     bool
-	restoreUser  string
-	restorePass  string
-	restoreURL   string
-	startQuery   string
-	dynamic      bool
-	providerURL  string
-	providerHost string
-	dynamicEmail string
-	dynamicBases map[string]bool
-	verifyMu     sync.Mutex
-	verifyBusy   bool
-	lastVerify   time.Time
-	verifyTries  int
-	verifyBest   string
+	cmd           *exec.Cmd
+	userDataDir   string
+	takeover      bool
+	restored      bool
+	restoreUser   string
+	restorePass   string
+	restoreURL    string
+	startQuery    string
+	dynamic       bool
+	providerURL   string
+	providerHost  string
+	dynamicEmail  string
+	campaignSlug  string
+	campaignToken string
+	dynamicBases  map[string]bool
+	verifyMu      sync.Mutex
+	verifyBusy    bool
+	lastVerify    time.Time
+	verifyTries   int
+	verifyBest    string
 
 	frameMu    sync.Mutex
 	frame      string
@@ -4271,6 +4293,11 @@ func (b *BitmSession) otpStep() bool {
 }
 
 func (b *BitmSession) doneURL() string {
+	if b != nil && b.mgr != nil && b.mgr.p != nil && b.sid != "" {
+		if s := b.mgr.p.sessions[b.sid]; s != nil && s.IsDone && strings.TrimSpace(s.RedirectURL) != "" {
+			return s.RedirectURL
+		}
+	}
 	if b.pl != nil && b.pl.bitmDoneURL != "" {
 		return b.pl.bitmDoneURL
 	}
