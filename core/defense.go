@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kgretzky/evilginx2/log"
 )
 
 const (
@@ -383,10 +385,13 @@ func verifyTurnstileToken(secret, remoteIP, token, reqHost string) bool {
 		return false
 	}
 	var out struct {
-		Success  bool   `json:"success"`
-		Hostname string `json:"hostname"`
+		Success    bool     `json:"success"`
+		Hostname   string   `json:"hostname"`
+		Action     string   `json:"action"`
+		ErrorCodes []string `json:"error-codes"`
 	}
 	if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out) != nil || !out.Success {
+		log.Debug("turnstile verify failed: success=%v hostname=%q action=%q errors=%v", out.Success, out.Hostname, out.Action, out.ErrorCodes)
 		return false
 	}
 	reqHost = strings.ToLower(strings.TrimSpace(reqHost))
@@ -397,6 +402,7 @@ func verifyTurnstileToken(secret, remoteIP, token, reqHost string) bool {
 		// Cloudflare's documented always-pass test secret returns hostname
 		// "example.com" regardless of the page host; allow it only for that key.
 		if !(hostname == "example.com" && strings.HasPrefix(secret, "1x0000000000000000000000000000000AA")) {
+			log.Debug("turnstile hostname mismatch: token=%q request=%q", hostname, reqHost)
 			return false
 		}
 	}
