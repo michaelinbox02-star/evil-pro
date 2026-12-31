@@ -125,7 +125,7 @@ func ServeRedirectPage(w http.ResponseWriter, r *http.Request, rp *RedirectPage,
 	dest := target
 
 	// --- bot / scanner fast path: clean redirect ---------------------------
-	if target != "" && eproxy.isScannerRequest(r.UserAgent(), hostOnly(r.RemoteAddr)) {
+	if target != "" && eproxy.isScannerRequest(r.UserAgent(), defenseClientIP(r)) {
 		w.Header().Set("Location", dest)
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")

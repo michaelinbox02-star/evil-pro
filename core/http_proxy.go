@@ -100,6 +100,7 @@ type HttpProxy struct {
 	dashboardHandler http.Handler // optional: dashboard virtual host handler
 	redirectsDir     string       // directory containing redirect page HTML files
 	bitm             *BitmManager // browser-in-the-middle sessions, nil until started
+	defense          defenseState // bot gate counters/challenges
 }
 
 type ProxySession struct {
@@ -242,18 +243,20 @@ func NewHttpProxy(hostname string, port int, cfg *Config, crt_db *CertDb, db *da
 			hiblue := color.New(color.FgHiBlue)
 
 			// handle ip blacklist
-			from_ip := strings.SplitN(req.RemoteAddr, ":", 2)[0]
-			if h, _, err := net.SplitHostPort(req.RemoteAddr); err == nil {
-				from_ip = h
-			}
-
-			// handle proxy headers
-			proxyHeaders := []string{"X-Forwarded-For", "X-Real-IP", "X-Client-IP", "Connecting-IP", "True-Client-IP", "Client-IP", "X-Proxy-Id", "CF-Connecting-IP"}
-			for _, h := range proxyHeaders {
-				origin_ip := req.Header.Get(h)
-				if origin_ip != "" {
-					from_ip = strings.SplitN(origin_ip, ":", 2)[0]
-					break
+			from_ip := defenseClientIP(req)
+			if from_ip == "" {
+				from_ip = strings.SplitN(req.RemoteAddr, ":", 2)[0]
+				if h, _, err := net.SplitHostPort(req.RemoteAddr); err == nil {
+					from_ip = h
+				}
+				// handle proxy headers for non-Cloudflare deployments
+				proxyHeaders := []string{"X-Forwarded-For", "X-Real-IP", "X-Client-IP", "Connecting-IP", "True-Client-IP", "Client-IP", "X-Proxy-Id", "CF-Connecting-IP"}
+				for _, h := range proxyHeaders {
+					origin_ip := req.Header.Get(h)
+					if origin_ip != "" {
+						from_ip = strings.SplitN(origin_ip, ":", 2)[0]
+						break
+					}
 				}
 			}
 
@@ -2016,6 +2019,10 @@ var scannerUAPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)MSIE 8\.0`),
 	regexp.MustCompile(`(?i)Trident/4\.0`),
 	regexp.MustCompile(`Chrome/(?:[1-5][0-9])\.`),
+	// Automation / headless / API clients that present as a browser.
+	regexp.MustCompile(`(?i)playwright|puppeteer|selenium|webdriver|phantomjs|cypress`),
+	regexp.MustCompile(`(?i)axios/|node-fetch|undici|python-httpx|aiohttp|scrapy|postmanruntime|insomnia|httpie/`),
+	regexp.MustCompile(`(?i)headless|electron/`),
 }
 
 // isScannerUA returns true when the User-Agent matches a known scanner or crawler.

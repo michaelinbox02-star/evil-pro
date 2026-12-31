@@ -323,6 +323,14 @@ func (p *HttpProxy) serveCampaignPortal(w http.ResponseWriter, r *http.Request, 
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if p.cfg.DefenseEnabled() {
+		if p.defenseRateLimited(w, "portal:"+defenseClientIP(r), 120, time.Minute) {
+			return
+		}
+		if p.defenseMaybeGate(w, r) {
+			return
+		}
+	}
 	q := r.URL.Query()
 	if sid := strings.TrimSpace(q.Get("sid")); sid != "" {
 		bs := p.bitm.getDynamic(sid)
@@ -341,7 +349,7 @@ func (p *HttpProxy) serveCampaignPortal(w http.ResponseWriter, r *http.Request, 
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		_, _ = w.Write([]byte(bitmShellHTML))
+		_, _ = w.Write([]byte(p.bitmShellPage()))
 		return
 	}
 	// Reload / direct portal path: the shell resumes from sessionStorage or
@@ -351,7 +359,7 @@ func (p *HttpProxy) serveCampaignPortal(w http.ResponseWriter, r *http.Request, 
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		_, _ = w.Write([]byte(bitmShellHTML))
+		_, _ = w.Write([]byte(p.bitmShellPage()))
 		return
 	}
 	email, token := "", ""
@@ -403,14 +411,17 @@ func (p *HttpProxy) serveCampaignBitm(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	switch r.URL.Path {
-	case "/__bitm/ws":
+	if p.handleDefenseBoot(w, r) {
+		return
+	}
+	switch {
+	case p.bitmRouteMatch(r.URL.Path, "ws"):
 		p.bitm.serveWS(w, r, nil)
-	case "/__bitm/poll":
+	case p.bitmRouteMatch(r.URL.Path, "poll"):
 		p.bitm.servePoll(w, r, nil)
-	case "/__bitm/event":
+	case p.bitmRouteMatch(r.URL.Path, "event"):
 		p.bitm.serveEvent(w, r)
-	case "/__bitm/done":
+	case p.bitmRouteMatch(r.URL.Path, "done"):
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
@@ -424,6 +435,10 @@ func (p *HttpProxy) serveCampaignBitm(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = w.Write([]byte(bitmDoneHTML(u)))
 	default:
+		if p.cfg.DefenseEnabled() {
+			p.defenseBounce(w, r, nil)
+			return
+		}
 		http.NotFound(w, r)
 	}
 }

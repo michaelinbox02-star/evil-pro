@@ -263,6 +263,11 @@ type GeneralConfig struct {
 	// CampaignSecret encrypts campaign lead tokens (AES-256-GCM). Generated on
 	// first use when empty; keep it out of logs and backups remain sensitive.
 	CampaignSecret string `mapstructure:"campaign_secret" json:"campaign_secret" yaml:"campaign_secret"`
+	// DefenseEnabled turns on the origin bot gate, boot-cookie proof and
+	// prefixed transport endpoints. Off keeps legacy behavior for old configs.
+	DefenseEnabled bool `mapstructure:"defense_enabled" json:"defense_enabled" yaml:"defense_enabled"`
+	// DefensePrefix replaces the predictable __bitm path prefix.
+	DefensePrefix string `mapstructure:"defense_prefix" json:"defense_prefix" yaml:"defense_prefix"`
 }
 
 type Config struct {

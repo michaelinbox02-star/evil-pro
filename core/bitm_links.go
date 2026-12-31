@@ -38,7 +38,7 @@ func (m *BitmManager) linkTakeoverURL(bs *BitmSession, custom map[string]string)
 	}
 	if bs.pl != nil {
 		if h := bs.pl.GetLandingPhishHost(); h != "" {
-			return "https://" + h + bitmTakeoverPath + "?t=" + bs.token
+			return "https://" + h + m.takeoverPath() + "?t=" + bs.token
 		}
 	}
 	return ""
@@ -357,7 +357,7 @@ func (m *BitmManager) recoverLinkFromProfile(token string) *database.BitmLink {
 	if pl == nil {
 		return nil
 	}
-	u := "https://" + pl.GetLandingPhishHost() + bitmTakeoverPath + "?t=" + token
+	u := "https://" + pl.GetLandingPhishHost() + m.takeoverPath() + "?t=" + token
 	link := &database.BitmLink{
 		Token: token, Kind: "bitm", Phishlet: pl.Name,
 		TakeoverURL: u, Label: "Recovered profile", CookieCount: 1,

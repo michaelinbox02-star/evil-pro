@@ -225,7 +225,10 @@ func (m *BitmManager) createDynamic(r *http.Request, cp *Campaign, email, provid
 	if err != nil {
 		return nil, err
 	}
-	remoteAddr := campaignClientIP(r.RemoteAddr)
+	remoteAddr := defenseClientIP(r)
+	if remoteAddr == "" {
+		remoteAddr = campaignClientIP(r.RemoteAddr)
+	}
 	p.session_mtx.Lock()
 	sid := p.last_sid
 	p.last_sid++

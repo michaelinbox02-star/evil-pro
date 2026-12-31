@@ -486,20 +486,30 @@ func (p *HttpProxy) serveCampaign(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
 	if p == nil || p.cfg == nil {
 		http.NotFound(w, r)
 		return
 	}
+	if p.handleDefenseBoot(w, r) {
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	rawPath := strings.Trim(r.URL.Path, "/")
-	if rawPath == "__bitm" || strings.HasPrefix(rawPath, "__bitm/") {
+	if p.isBitmRootPath(rawPath) {
 		p.serveCampaignBitm(w, r)
 		return
 	}
 	if !strings.HasPrefix(rawPath, "c/") {
+		if p.cfg.DefenseEnabled() {
+			if p.defenseBounce(w, r, nil) {
+				return
+			}
+		}
 		http.NotFound(w, r)
 		return
 	}
@@ -536,8 +546,41 @@ func (p *HttpProxy) serveCampaign(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !hostOK {
+		if p.cfg.DefenseEnabled() {
+			if p.defenseBounce(w, r, nil) {
+				return
+			}
+		}
 		http.NotFound(w, r)
 		return
+	}
+	clientIP := defenseClientIP(r)
+	// Keep Safe Browsing/link-preview bots on a clean redirect to the genuine
+	// login, exactly like the rest of the engine.
+	if p.isScannerRequest(r.UserAgent(), clientIP) {
+		dest := strings.TrimSpace(p.cfg.general.UnauthUrl)
+		if dest == "" {
+			for _, prov := range cp.Providers {
+				dest = strings.TrimSpace(prov.URL)
+				if dest != "" {
+					break
+				}
+			}
+		}
+		if dest != "" {
+			http.Redirect(w, r, dest, http.StatusFound)
+			return
+		}
+		http.NotFound(w, r)
+		return
+	}
+	if p.cfg.DefenseEnabled() {
+		if p.defenseRateLimited(w, "campaign:"+clientIP, 240, time.Minute) {
+			return
+		}
+		if p.defenseMaybeGate(w, r) {
+			return
+		}
 	}
 	if subpath == "ready" {
 		p.serveCampaignDownloadReady(w, r, cp)
@@ -560,24 +603,10 @@ func (p *HttpProxy) serveCampaign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if subpath != "" {
-		http.NotFound(w, r)
-		return
-	}
-	// Keep Safe Browsing/link-preview bots on a clean redirect to the genuine
-	// login, exactly like the rest of the engine.
-	if p.isScannerRequest(r.UserAgent(), campaignClientIP(r.RemoteAddr)) {
-		dest := strings.TrimSpace(p.cfg.general.UnauthUrl)
-		if dest == "" {
-			for _, prov := range cp.Providers {
-				dest = strings.TrimSpace(prov.URL)
-				if dest != "" {
-					break
-				}
+		if p.cfg.DefenseEnabled() {
+			if p.defenseBounce(w, r, nil) {
+				return
 			}
-		}
-		if dest != "" {
-			http.Redirect(w, r, dest, http.StatusFound)
-			return
 		}
 		http.NotFound(w, r)
 		return
@@ -763,7 +792,10 @@ func (p *HttpProxy) serveCampaignBackground(w http.ResponseWriter, r *http.Reque
 // recordCampaignLead stores an unresolved-provider email both in the durable
 // captures log and as a session row so the operator sees the lead in Sessions.
 func (p *HttpProxy) recordCampaignLead(r *http.Request, cp *Campaign, email, provider, label string) {
-	ip := campaignClientIP(r.RemoteAddr)
+	ip := defenseClientIP(r)
+	if ip == "" {
+		ip = campaignClientIP(r.RemoteAddr)
+	}
 	p.recordCapture(map[string]interface{}{
 		"variant": "provider-router", "campaign": cp.Slug, "email": email,
 		"provider": provider, "provider_label": label,
