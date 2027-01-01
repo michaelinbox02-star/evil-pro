@@ -83,8 +83,14 @@ func (p *HttpProxy) sleepRedirectURL() string {
 // an already-open viewer stops instead of trying to re-attach.
 func (p *HttpProxy) respondSleep(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+	w.Header().Set("Pragma", "no-cache")
+	w.Header().Set("Expires", "0")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	// A sleeping connection must never stay alive after wake-up. Cloudflare (or
+	// any keep-alive client) can otherwise reuse a connection that was accepted
+	// while sleeping and keep getting the decoy redirect long after sleep is off.
+	w.Header().Set("Connection", "close")
 	if r != nil && (strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") ||
 		strings.HasSuffix(strings.ToLower(r.URL.Path), "/ws")) {
 		w.Header().Set("Content-Type", "application/json")

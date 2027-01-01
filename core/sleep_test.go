@@ -43,6 +43,9 @@ func TestSleepModeTurnsPublicLinksOffAndKeepsDashboard(t *testing.T) {
 	if w.Code != http.StatusFound || w.Header().Get("Location") != "https://login.microsoftonline.com/" {
 		t.Fatalf("sleeping campaign status=%d location=%q", w.Code, w.Header().Get("Location"))
 	}
+	if !strings.EqualFold(w.Header().Get("Connection"), "close") {
+		t.Fatalf("sleep response must close connection, got %q", w.Header().Get("Connection"))
+	}
 
 	// BitM shell hosts and WebSocket handshakes are off too.
 	breq := httptest.NewRequest(http.MethodGet, "https://accounts.example.com/lure", nil)

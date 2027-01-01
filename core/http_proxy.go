@@ -2595,7 +2595,10 @@ func (p *HttpProxy) httpsWorker() {
 							l.Close()
 						}
 					},
+					ReadHeaderTimeout: 5 * time.Second,
+					IdleTimeout:       2 * time.Second,
 				}
+				srv.SetKeepAlivesEnabled(false)
 				srv.Serve(l)
 				return
 			}
