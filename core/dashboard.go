@@ -188,6 +188,7 @@ func (ds *DashboardServer) buildMux() http.Handler {
 	api("GET", "/api/v1/bitm-links", ds.handleBitmLinks)
 	api("POST", "/api/v1/bitm-links/clear", ds.handleBitmLinksClear)
 	api("DELETE", "/api/v1/bitm-links/{token}", ds.handleBitmLinkDelete)
+	api("GET", "/api/v1/bitm-links/{token}/cookies", ds.handleBitmLinkCookies)
 	api("POST", "/api/v1/bitm-links/{token}/label", ds.handleBitmLinkLabel)
 
 	api("GET", "/api/v1/phishlets", ds.handlePhishlets)

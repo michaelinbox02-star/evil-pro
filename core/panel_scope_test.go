@@ -1,7 +1,9 @@
 package core
 
 import (
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/kgretzky/evilginx2/database"
@@ -103,6 +105,55 @@ func TestViewerPhishletScope(t *testing.T) {
 	ra.SetBasicAuth("admin", "adminpw")
 	if got := ds.filterSessionsForRequest(ra, sessions); len(got) != 3 {
 		t.Fatalf("admin should see every session, got %d", len(got))
+	}
+}
+
+func TestViewerCampaignAndDynamicPhishlets(t *testing.T) {
+	cfg := &Config{general: &GeneralConfig{DashboardUsers: []DashboardUser{
+		{Username: "camp", Password: "pw", Phishlets: []string{"campaign"}},
+		{Username: "dyn", Password: "pw2", Phishlets: []string{"dynamic", "campaign"}},
+	}}}
+	ds := &DashboardServer{config: &DashboardConfig{Username: "admin", Password: "adminpw"}, cfg: cfg}
+	sessions := []*database.Session{
+		{Id: 1, Phishlet: "campaign", Username: "lead@example.com"},
+		{Id: 2, Phishlet: "dynamic", Username: "proton@example.com"},
+		{Id: 3, Phishlet: "google"},
+	}
+	rc := httptest.NewRequest("GET", "/api/v1/sessions", nil)
+	rc.SetBasicAuth("camp", "pw")
+	got := ds.filterSessionsForRequest(rc, sessions)
+	if len(got) != 1 || got[0].Id != 1 {
+		t.Fatalf("campaign viewer should see only campaign leads, got %+v", got)
+	}
+	rd := httptest.NewRequest("GET", "/api/v1/sessions", nil)
+	rd.SetBasicAuth("dyn", "pw2")
+	got = ds.filterSessionsForRequest(rd, sessions)
+	if len(got) != 2 {
+		t.Fatalf("dynamic viewer should see dynamic + campaign, got %+v", got)
+	}
+}
+
+func TestDashboardUsersAcceptsVirtualPhishlets(t *testing.T) {
+	cfg := &Config{general: &GeneralConfig{DashboardUsers: []DashboardUser{}}, phishletNames: []string{"google"}}
+	ds := &DashboardServer{cfg: cfg, config: &DashboardConfig{Username: "admin", Password: "adminpw"}}
+	body := `{"users":[{"username":"dash","password":"pw","phishlets":["campaign","dynamic","google"]}]}`
+	req := httptest.NewRequest("POST", "/api/v1/config/dashboard_users", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	ds.handleDashboardUsersSet(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("save dashboard users status=%d body=%s", w.Code, w.Body.String())
+	}
+	users := cfg.GetDashboardUsers()
+	if len(users) != 1 || len(users[0].Phishlets) != 3 {
+		t.Fatalf("saved users = %+v", users)
+	}
+	seen := map[string]bool{}
+	for _, p := range users[0].Phishlets {
+		seen[p] = true
+	}
+	if !seen["campaign"] || !seen["dynamic"] || !seen["google"] {
+		t.Fatalf("virtual phishlets dropped: %+v", users[0].Phishlets)
 	}
 }
 

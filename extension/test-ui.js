@@ -73,7 +73,7 @@ function makeChrome(state, calls) {
         if (msg.action === 'state') {
           return cb({
             settings: { mode: 'normal', autoOpen: false, namePrefix: '', tabGroups: false },
-            windows: [], recent: [], active: null, last: null,
+            windows: [], recent: [], links: (state && state.links) || [], active: null, last: null,
             host: { ok: true, canProfile: true, browser: '/Applications/Brave' },
           });
         }
@@ -190,7 +190,28 @@ function tick(ms) { return new Promise((r) => setTimeout(r, ms)); }
   ok('options renders', oh.length > 200, 'length=' + oh.length);
   ok('options shows the dedicated-profiles section', /Dedicated profiles/.test(oh));
   ok('options shows the dashboard link section', /Dashboard link/.test(oh));
+  ok('options offers connection test', /data-act="test-dash"/.test(oh));
+  ok('options offers maintenance controls', /data-act="reset-settings"/.test(oh) && /data-act="clear-recent"/.test(oh));
   ok('options has no undefined', oh.indexOf('undefined') === -1, oh.match(/.{0,40}undefined.{0,40}/));
+
+  console.log('\npopup with live links');
+  document = makeDoc();
+  chrome = makeChrome({
+    links: [{
+      token: 'abc123', username: 'victim@proton.me', provider_label: 'Proton Mail', kind: 'dynamic',
+      status: 'verified', cookie_count: 17, can_transfer: true,
+      takeover_url: 'https://go.example/c/universal/portal?sid=abc&takeover=1',
+    }],
+  }, []);
+  SI = loadUI(chrome, document);
+  SI.mount(false);
+  await tick(60);
+  const lh = document.getElementById('main').innerHTML;
+  ok('popup lists saved live links', /Live links/.test(lh) && /victim@proton\.me/.test(lh), lh.slice(0, 200));
+  ok('live link has a transfer button', /data-act="link-takeover" data-token="abc123"/.test(lh));
+  ok('live link has open and copy controls', /data-act="link-open"/.test(lh) && /data-act="link-copy"/.test(lh));
+  ok('popup has paste and sync controls', /data-act="sync"/.test(lh) && /data-act="paste"/.test(lh));
+  ok('live links block has no undefined', lh.indexOf('undefined') === -1, lh.match(/.{0,40}undefined.{0,40}/));
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

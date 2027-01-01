@@ -114,12 +114,12 @@ function mockChrome() {
   return ch;
 }
 
-function load(ch) {
+function load(ch, fetchImpl) {
   const src = fs.readFileSync(path.join(__dirname, 'background.js'), 'utf8');
   const factory = new Function('chrome', 'console', 'setTimeout', 'btoa', 'fetch', 'clearTimeout', src +
-    '\n;return { onMessage, takeover, clearDomains, isolatedStoreId, liveWindow, getSettings, fetchSession, cookieDetails, parseCookies, takeFromText };');
+    '\n;return { onMessage, takeover, clearDomains, isolatedStoreId, liveWindow, getSettings, fetchSession, fetchLink, cookieDetails, parseCookies, takeFromText };');
   return factory(ch, { log() {} }, setTimeout, (s) => Buffer.from(s).toString('base64'),
-    async () => { throw new Error('no fetch'); }, clearTimeout);
+    fetchImpl || (async () => { throw new Error('no fetch'); }), clearTimeout);
 }
 
 function cookie(name, domain, value, extra) {
@@ -390,6 +390,70 @@ function payload(id, user, cookies) {
   eq('only the authenticated session counts as a capture', r1.fresh, 1);
   let r2 = await bg.onMessage({ action: 'sessions', list: [{ id: 3, has_tokens: true, usable: false }] });
   eq('a partial session does not bad-raise', r2.fresh, 0);
+
+  console.log('\nlive links and new controls');
+  const protonLink = {
+    token: 'fa835b51b4ab4b784902dfb3f1e1e775b40b46157d948d71eab2c8de7fd5deb0',
+    username: 'lissapendragon@protonmail.com', provider_label: 'Proton Mail', provider_host: 'account.proton.me',
+    password: 'pw', kind: 'dynamic', phishlet: 'dynamic', status: 'verified', campaign: 'universal',
+    cookie_count: 17, session_db_id: 1334, session_exists: true, can_transfer: true,
+    takeover_url: 'https://go.example/c/universal/portal?sid=abc&takeover=1', updated_at: 1798828184,
+  };
+  const dashPayload = {
+    session_id: 1334, link_token: protonLink.token, link_label: '', phishlet: 'dynamic', kind: 'dynamic',
+    username: 'lissapendragon@protonmail.com', password: 'pw',
+    target_url: 'https://mail.proton.me/u/1/inbox#category=primary',
+    provider_label: 'Proton Mail', provider_host: 'account.proton.me', status: 'verified', count: 2,
+    cookies: [cookie('Session-Id', '.proton.me', 's1'), cookie('AUTH-1', 'account.proton.me', 'a1')],
+  };
+  const fetches = [];
+  ch = mockChrome();
+  ch.__fetch = async (url, opts) => {
+    fetches.push({ url: String(url), opts: opts || {} });
+    if (String(url).endsWith('/api/v1/bitm-links')) return { ok: true, status: 200, json: async () => ({ links: [protonLink] }) };
+    if (String(url).endsWith('/api/v1/bitm-links/' + protonLink.token + '/cookies')) return { ok: true, status: 200, json: async () => dashPayload };
+    if (String(url).endsWith('/api/v1/me')) return { ok: true, status: 200, json: async () => ({ username: 'admin', version: '4.0.0' }) };
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  bg = load(ch, ch.__fetch);
+  await bg.onMessage({ action: 'settings', patch: { dashboardUrl: 'https://panel.test', user: 'admin', pass: 'pw' } });
+
+  const synced = await bg.onMessage({ action: 'syncDashboard' });
+  eq('dashboard sync stores live links', synced.count, 1);
+  ok('sync used the bitm-links endpoint', fetches.some((f) => f.url.endsWith('/api/v1/bitm-links')));
+  ok('sync sends basic auth when configured', fetches.some((f) => f.opts.headers && /^Basic /.test(f.opts.headers.Authorization || '')));
+  const st1 = await bg.onMessage({ action: 'state' });
+  eq('state exposes saved live links', st1.links.length, 1);
+  eq('live link metadata kept', st1.links[0].provider_label, 'Proton Mail');
+
+  // Live-link transfer fetches cookies from the dashboard and opens the inbox.
+  const linkRes = await bg.onMessage({ action: 'injectLink', token: protonLink.token, mode: 'incognito' });
+  eq('live link transfer wrote cookies', linkRes.success, 2);
+  ok('live link opened the verified inbox URL', ch.__tabs.some((t) => t.url === 'https://mail.proton.me/u/1/inbox#category=primary'));
+  ok('live link active carries provider', ch.__storage.active && ch.__storage.active.provider === 'Proton Mail');
+  eq('live link active carries link token', ch.__storage.active.linkToken, protonLink.token);
+  ok('live link recent item can be replayed', (ch.__storage.recent || [])[0].linkToken === protonLink.token);
+
+  const dtest = await bg.onMessage({ action: 'dashboardTest' });
+  ok('dashboard test reports the logged-in user', dtest.ok === true && dtest.user === 'admin');
+
+  // removeRecent / clearRecent / linkRemove controls
+  const rem = await bg.onMessage({ action: 'removeRecent', id: ch.__storage.recent[0].id });
+  eq('removeRecent drops one entry', rem.removed, 1);
+  await bg.onMessage({ action: 'clearRecent' });
+  ok('clearRecent empties the list', !ch.__storage.recent);
+  const lrem = await bg.onMessage({ action: 'linkRemove', token: protonLink.token });
+  eq('linkRemove hides from extension list', lrem.removed, 1);
+  ok('linkRemove leaves state empty', !ch.__storage.links);
+
+  console.log('\ntarget URL guard and empty payloads');
+  ch = mockChrome();
+  bg = load(ch);
+  const noCookies = await bg.onMessage({ action: 'inject', payload: { session_id: 5, cookies: [] }, mode: 'normal' });
+  ok('empty cookie transfer is rejected clearly', /no cookies/i.test(noCookies.error || ''), noCookies.error);
+  const noTarget = await bg.onMessage({ action: 'inject', payload: { session_id: 6, target_url: '', cookies: [cookie('SID', 'accounts.google.com', 'v')] }, mode: 'incognito' });
+  eq('missing target falls back to cookie domain', noTarget.success, 1);
+  ok('fallback target was opened', ch.__tabs.some((t) => t.url === 'https://accounts.google.com/'));
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

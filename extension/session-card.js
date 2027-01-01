@@ -41,6 +41,8 @@ function paint() {
     document.getElementById('who').textContent = a.username || ('(' + (a.phishlet || 'unknown') + ')');
     document.getElementById('kv').innerHTML =
       row('Window', label) + row('Session', '#' + a.id) + row('Phishlet', a.phishlet) +
+      (a.provider ? row('Provider', a.provider) : '') +
+      (a.kind ? row('Kind', a.kind) : '') +
       row('Source IP', a.ip) + row('Cookies', a.count) + row('Captured', fmt(a.at));
     document.getElementById('note').innerHTML = incognito
       ? 'Close this window to throw the session away. Use the popup to rename or clear it.'

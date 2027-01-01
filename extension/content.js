@@ -36,6 +36,30 @@
   store({ dashboardConnected: true, dashboardUrl: window.location.origin });
   send({ action: 'dashboard', url: window.location.origin });
 
+  // Same-origin API fetch for the popup's live-link controls. The dashboard
+  // page already has the operator's session cookie, so the extension never
+  // needs to store the dashboard password for this path.
+  if (chrome.runtime && chrome.runtime.onMessage) {
+    try {
+      chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
+        if (!msg || msg.type !== 'SI_FETCH') return false;
+        var p = String(msg.path || '');
+        if (p.indexOf('/api/') !== 0) { sendResponse({ error: 'bad path' }); return false; }
+        if (!alive()) { sendResponse({ error: 'extension context gone' }); return false; }
+        fetch(p, { credentials: 'include', headers: { Accept: 'application/json' } })
+          .then(function (r) {
+            return r.text().then(function (text) {
+              var data = null;
+              try { data = JSON.parse(text); } catch (e) { data = text; }
+              sendResponse({ status: r.status, data: data });
+            });
+          })
+          .catch(function (e) { sendResponse({ error: String((e && e.message) || e) }); });
+        return true;
+      });
+    } catch (e) { /* context already gone */ }
+  }
+
   // A refreshed content script (or a re-injected one) re-announces itself.
   if (window.__ctrlExtBound) {
     // already bound: just re-signal
@@ -82,6 +106,10 @@
 
       // Dashboard pushed its session list: feeds the badge and auto-open.
       if (m.type === 'SESSIONS') send({ action: 'sessions', list: m.payload || [] });
+
+      // Dashboard pushed its saved live links: the popup can transfer them
+      // without needing session history to still exist.
+      if (m.type === 'LINKS') send({ action: 'links', links: m.payload || [] });
     });
   }
 })();

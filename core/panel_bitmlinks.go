@@ -76,6 +76,14 @@ func (ds *DashboardServer) saveBitmLinkFromSession(s *database.Session) {
 	if link.UpdatedAt == 0 {
 		link.UpdatedAt = time.Now().Unix()
 	}
+	// Keep a durable cookie snapshot with the live link so local transfer still
+	// works after the session row is deleted/cleared.
+	if link.Custom == nil {
+		link.Custom = map[string]string{}
+	}
+	if ds != nil {
+		snapshotCookieLink(link, s.CookieTokens, ds.sessionTargetURL(s))
+	}
 	_ = ds.db.SaveBitmLink(link)
 }
 
@@ -155,6 +163,7 @@ func (ds *DashboardServer) bitmLinkDTO(link *database.BitmLink) map[string]inter
 		"live":           live,
 		"profile_exists": profile,
 		"session_exists": sessionExists,
+		"can_transfer":   sessionExists || linkSnapshotCookieCount(link) > 0,
 		"session_db_id":  link.SessionDbId,
 		"cookie_count":   link.CookieCount,
 		"created_at":     link.CreatedAt,

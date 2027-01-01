@@ -399,10 +399,14 @@ function mgDURow(u) {
   u = u || {};
   var allowed = {};
   (u.phishlets || []).forEach(function (x) { allowed[x] = true; });
-  var names = (MG.plNames || []).slice();
+  var vnames = ['campaign', 'dynamic'];
+  var names = vnames.slice();
+  (MG.plNames || []).forEach(function (x) { if (names.indexOf(x) < 0) names.push(x); });
   (u.phishlets || []).forEach(function (x) { if (names.indexOf(x) < 0) names.push(x); });
   var boxes = names.map(function (n) {
-    return '<label style="display:inline-flex;align-items:center;gap:4px;margin-right:12px;font-size:12px">' +
+    var tip = n === 'campaign' ? 'Campaign landing-page email/password leads'
+      : n === 'dynamic' ? 'Extra-provider captures (Proton, Yahoo, iCloud, etc.)' : '';
+    return '<label style="display:inline-flex;align-items:center;gap:4px;margin-right:12px;font-size:12px"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' +
       '<input type="checkbox" class="mgDUPl" value="' + esc(n) + '"' + (allowed[n] ? ' checked' : '') + '>' + esc(n) + '</label>';
   }).join('') || '<span class="hint">no phishlets loaded</span>';
   return '<div class="mgDUrow" style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px">' +
