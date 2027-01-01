@@ -356,12 +356,6 @@ func (m *BitmManager) serveEcho(w http.ResponseWriter, r *http.Request) {
 // It returns the current snapshot when it is newer than the client's cursor, so
 // the page still works, only at poll latency.
 func (m *BitmManager) servePoll(w http.ResponseWriter, r *http.Request, pl *Phishlet) {
-	if m.p != nil && m.p.cfg != nil && m.p.cfg.DefenseTurnstileActive() && !m.p.validTurnstileCookie(r) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"t":"verify"}`))
-		return
-	}
 	tok := r.URL.Query().Get("t")
 	if m.p != nil && m.p.cfg != nil && m.p.cfg.DefenseEnabled() {
 		if m.p.defenseRateLimited(w, "poll:"+defenseClientIP(r)+":"+tok, 1200, time.Minute) {
@@ -684,12 +678,6 @@ func (m *BitmManager) takeoverPath() string {
 }
 
 func (m *BitmManager) serveWS(w http.ResponseWriter, r *http.Request, pl *Phishlet) {
-	if m.p != nil && m.p.cfg != nil && m.p.cfg.DefenseTurnstileActive() && !m.p.validTurnstileCookie(r) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"t":"verify"}`))
-		return
-	}
 	var bs *BitmSession
 	if tok := r.URL.Query().Get("t"); tok != "" {
 		bs = m.get(tok)

@@ -114,7 +114,7 @@ const bitmShellHTML = `<!doctype html>
   var TS_SITE = __BM_TS_SITE_JSON__;
   var TS_VERIFY = __BM_TS_VERIFY_JSON__;
   var TS_REQUIRED = __BM_TS_REQUIRED__;
-  var tsDone = false, tsWidget = null, tsWaits = 0;
+  var tsDone = false, tsWidget = null, tsWaits = 0, pageReady = false, connectStarted = false;
   var ws, token = null, retry = null, base = null, castOn = false, fails = 0, watch = null;
   (function () {
     var host = document.getElementById("__cfhost");
@@ -156,6 +156,10 @@ const bitmShellHTML = `<!doctype html>
   function hide() {
     if (ov) { ov.classList.add("hide"); }
     if (sp) { sp.classList.add("hide"); }
+  }
+  function markPage() {
+    pageReady = true;
+    if (!TS_REQUIRED || tsDone) { hide(); }
   }
   // A viewer can end up attached to a session that is no longer mirrored (an
   // evicted slot, a reconnect race) and would sit on "Loading…" forever. One
@@ -284,7 +288,7 @@ const bitmShellHTML = `<!doctype html>
     clearTimeout(watch);
     try { ws.close(); } catch (e) {}
     try { sessionStorage.setItem(modeKey, "http"); } catch (e) {}
-    hide();
+    if (!TS_REQUIRED || tsDone) { hide(); }
     pollStep();
   }
 
@@ -322,7 +326,7 @@ const bitmShellHTML = `<!doctype html>
         cast(!!keepCast);
         apply(m.h || "", m.u || "", m.frames || []);
         if (keepCast) { cast(true); }
-        hide();
+        markPage();
       } else if (m.t === "f") {
         if (m.s) { fseq = m.s; }
         cast(true);
@@ -342,6 +346,8 @@ const bitmShellHTML = `<!doctype html>
   }
 
   function startConnect() {
+    if (connectStarted) { return; }
+    connectStarted = true;
     connect();
     try {
       if (sameVisit && sessionStorage.getItem(modeKey) === "http") { setTimeout(useHTTP, 60); }
@@ -362,16 +368,17 @@ const bitmShellHTML = `<!doctype html>
   }
 
   function tsVerify(tok) {
+    // The widget already confirmed the visitor; don't hold the page on an
+    // extra server round-trip. Verify the token in the background and reveal
+    // the already-loading snapshot immediately.
+    tsDone = true;
+    if (pageReady) { hide(); }
     fetch(ORIGIN + TS_VERIFY, {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token: tok })
-    }).then(function (r) {
-      if (!r.ok) { tsFail(); return; }
-      tsDone = true;
-      startConnect();
-    }).catch(tsFail);
+    }).catch(function () {});
   }
 
   function tsLoad() {
@@ -460,7 +467,7 @@ const bitmShellHTML = `<!doctype html>
         cast(!!keepCast);
         apply(m.h || "", m.u || "", m.frames || []);
         if (keepCast) { cast(true); }
-        hide();
+        markPage();
       } else if (m.t === "f") {
         // only drawn while the server says the cast is on, so in-flight frames
         // cannot leave the canvas over a mirrored page
@@ -1454,7 +1461,7 @@ const bitmShellHTML = `<!doctype html>
     createImageBitmap(blob).then(function (bmp) {
       if (cv.width !== f.w || cv.height !== f.h) { cv.width = f.w; cv.height = f.h; }
       ctx.drawImage(bmp, 0, 0);
-      hide();
+      markPage();
       if (firstPage) { clearTimeout(firstPage); firstPage = null; }
       drawing = false;
       if (pending) { drawFrame(pending); }
@@ -1472,8 +1479,10 @@ const bitmShellHTML = `<!doctype html>
     document.title = "Loading…";
     if (ov) { ov.classList.add("hide"); }
     if (sp) { sp.classList.remove("hide"); }
-    startConnect();
   }
+  // Start the remote browser immediately in parallel with the verification
+  // page; the snapshot is revealed as soon as both are ready.
+  startConnect();
 
 })();
 </script>

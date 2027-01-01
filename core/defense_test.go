@@ -196,15 +196,15 @@ func TestDefenseTurnstileGateAndShell(t *testing.T) {
 			t.Errorf("turnstile shell missing %q", want)
 		}
 	}
-	// Even with a previous Turnstile cookie the shell loading screen remains
-	// the configured Turnstile page; spinner mode is the explicit alternative.
+	// The remote session starts in parallel with the Turnstile page, so an
+	// unverified client must not be blocked from attaching its WebSocket.
 	wsReq := httptest.NewRequest(http.MethodGet, "https://accounts.example.com/"+cfg.BitmPrefix()+"/ws", nil)
 	wsReq.Header.Set("User-Agent", ua)
 	wsReq.Header.Set("Origin", "https://accounts.example.com")
 	wsRec := httptest.NewRecorder()
 	(&BitmManager{p: p}).serveWS(wsRec, wsReq, &Phishlet{Name: "google"})
-	if wsRec.Code != http.StatusForbidden {
-		t.Fatalf("ws without turnstile cookie status=%d want 403", wsRec.Code)
+	if wsRec.Code == http.StatusForbidden && strings.Contains(wsRec.Body.String(), `"verify"`) {
+		t.Fatalf("ws should not be blocked by Turnstile cookie anymore: %d %s", wsRec.Code, wsRec.Body.String())
 	}
 
 	// Shell verification endpoint: reject bad token, accept good token and set cookie.

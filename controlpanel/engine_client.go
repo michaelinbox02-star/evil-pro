@@ -10,8 +10,13 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
+
+// engineDialCache remembers the last working endpoint IP for a host:port so
+// routine panel calls do not re-probe unreachable anycast addresses each time.
+var engineDialCache sync.Map
 
 // engineBase returns the base URL of a profile's engine API.
 func (a *App) engineBase(p *Profile) string {
@@ -59,6 +64,15 @@ func engineDialContext(ctx context.Context, network, addr string) (net.Conn, err
 	if net.ParseIP(host) != nil {
 		return (&net.Dialer{Timeout: 8 * time.Second}).DialContext(ctx, network, addr)
 	}
+	dialKey := net.JoinHostPort(host, port)
+	if v, ok := engineDialCache.Load(dialKey); ok {
+		if ip, _ := v.(string); ip != "" {
+			if c, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, network, net.JoinHostPort(ip, port)); err == nil {
+				return c, nil
+			}
+			engineDialCache.Delete(dialKey)
+		}
+	}
 	lookupCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	ips, _ := net.DefaultResolver.LookupIPAddr(lookupCtx, host)
 	cancel()
@@ -88,6 +102,7 @@ func engineDialContext(ctx context.Context, network, addr string) (net.Conn, err
 	}
 	type dialRes struct {
 		c   net.Conn
+		ip  string
 		err error
 	}
 	ch := make(chan dialRes)
@@ -104,7 +119,7 @@ func engineDialContext(ctx context.Context, network, addr string) (net.Conn, err
 				return
 			}
 			select {
-			case ch <- dialRes{c: c}:
+			case ch <- dialRes{c: c, ip: ip}:
 			case <-done:
 				_ = c.Close()
 			}
@@ -117,6 +132,9 @@ func engineDialContext(ctx context.Context, network, addr string) (net.Conn, err
 			return nil, ctx.Err()
 		case r := <-ch:
 			if r.c != nil {
+				if r.ip != "" {
+					engineDialCache.Store(dialKey, r.ip)
+				}
 				return r.c, nil
 			}
 			lastErr = r.err
