@@ -2,6 +2,7 @@
 /* paste.html boot - kept out of the HTML because MV3 pages block inline JS. */
 var $ = function (s) { return document.querySelector(s); };
 var chosen = '';
+var launchStorage = '';
 
 function showErr(m) {
   var el = $('#err');
@@ -31,7 +32,7 @@ function go(mode) {
   var text = $('#text').value;
   if (!text.trim()) { showErr('nothing pasted'); return; }
   SI.toast('working…', 'info');
-  SI.send({ action: 'paste', text: text, targetUrl: $('#url').value.trim(), name: $('#name').value.trim(), mode: mode || chosen }).
+  SI.send({ action: 'paste', text: text, targetUrl: $('#url').value.trim(), name: $('#name').value.trim(), mode: mode || chosen, provider_storage: launchStorage }).
     then(function (r) {
       if (r.error) { showErr(r.error); SI.toast(r.error, 'err'); return; }
       SI.toast(r.success + ' cookies -> ' + r.where + (r.cleared ? ' (' + r.cleared + ' cleared)' : ''), 'ok');
@@ -109,6 +110,7 @@ chrome.storage.local.get(['settings', 'pastePrefill'], function (d) {
       if (payload.u) $('#url').value = payload.u;
       if (payload.n) $('#name').value = payload.n;
       if (payload.c) $('#text').value = JSON.stringify(payload.c, null, 1);
+      if (payload.s) launchStorage = payload.s;
       $('body').classList.add('launched');
       var tag = document.createElement('div');
       tag.className = 'note';

@@ -39,6 +39,93 @@ type dynamicPageState struct {
 
 const bitmDynamicStateJS = `(function(){function vis(e){var r=e.getBoundingClientRect();return !!(r.width>8&&r.height>8&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth);}var pw=0,l=document.querySelectorAll('input[type=password]');for(var i=0;i<l.length;i++){if(vis(l[i]))pw++;}var txt=((document.body&&document.body.innerText)||'').replace(/\s+/g,' ').slice(0,1500);return JSON.stringify({u:location.href,t:document.title||'',x:txt,pw:pw,rs:document.readyState||''});})()`
 
+// bitmDynamicStorageJS snapshots the provider origin's web storage. Some
+// providers (Proton for one) keep account/session hints in localStorage in
+// addition to cookies; replaying cookies alone lands on the sign-in page.
+const bitmDynamicStorageJS = `(function(){try{var o={u:location.href,ls:{},ss:{}},total=0;function grab(s,out){try{for(var i=0;i<s.length&&i<120;i++){var k=s.key(i);if(!k)continue;var v=s.getItem(k);if(v==null)continue;if(v.length>8000)continue;if(total+k.length+v.length>60000)continue;out[k]=v;total+=k.length+v.length;}}catch(e){}}grab(localStorage,o.ls);grab(sessionStorage,o.ss);return JSON.stringify(o);}catch(e){return "";}})()`
+
+// captureStorageLocked reads and persists localStorage/sessionStorage for the
+// current provider origin. The caller holds cookieMu.
+func (b *BitmSession) captureStorageLocked() string {
+	raw := b.evalJSON(bitmDynamicStorageJS)
+	if raw == "" {
+		return ""
+	}
+	var snap struct {
+		U  string            `json:"u"`
+		LS map[string]string `json:"ls"`
+		SS map[string]string `json:"ss"`
+	}
+	if json.Unmarshal([]byte(raw), &snap) != nil || (len(snap.LS) == 0 && len(snap.SS) == 0) {
+		return ""
+	}
+	u, err := url.Parse(snap.U)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	norm, err := json.Marshal(struct {
+		U  string            `json:"u"`
+		LS map[string]string `json:"ls"`
+		SS map[string]string `json:"ss"`
+	}{snap.U, snap.LS, snap.SS})
+	if err != nil {
+		return ""
+	}
+	res := string(norm)
+	if res != b.storageSnap {
+		b.storageSnap = res
+		b.persistDynamicStorage(res)
+	}
+	return res
+}
+
+func (b *BitmSession) persistDynamicStorage(raw string) {
+	if b == nil || b.mgr == nil || b.mgr.p == nil {
+		return
+	}
+	if s := b.mgr.p.sessions[b.sid]; s != nil {
+		s.SetCustom("provider_storage", raw)
+	}
+	if b.mgr.p.db != nil {
+		_ = b.mgr.p.db.SetSessionCustom(b.sid, "provider_storage", raw)
+	}
+	b.mgr.touchBitmLink(b.token, func(link *database.BitmLink) {
+		if link.Custom == nil {
+			link.Custom = map[string]string{}
+		}
+		link.Custom["provider_storage"] = raw
+	})
+}
+
+func (b *BitmSession) captureDynamicStorage() string {
+	b.cookieMu.Lock()
+	defer b.cookieMu.Unlock()
+	return b.captureStorageLocked()
+}
+
+// ensureDynamicStorage restores an active/known dynamic profile when needed and
+// waits briefly for its web storage snapshot to become available.
+func (m *BitmManager) ensureDynamicStorage(token string, wait time.Duration) string {
+	token = strings.TrimSpace(token)
+	if m == nil || token == "" {
+		return ""
+	}
+	bs := m.getDynamic(token)
+	if bs == nil {
+		return ""
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		if raw := bs.captureDynamicStorage(); raw != "" {
+			return raw
+		}
+		if time.Now().After(deadline) {
+			return ""
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
 // registrableDomain approximates eTLD+1 so cookies can be filtered to the
 // provider's own domain family. It intentionally covers common two-part TLDs.
 func registrableDomain(host string) string {
@@ -799,6 +886,10 @@ func (b *BitmSession) pollDynamicCookies() {
 	b.snapMu.Unlock()
 	if b.userDataDir != "" && strings.HasPrefix(st.U, "https://") && b.takeover {
 		_ = os.WriteFile(filepath.Join(b.userDataDir, "bitm-last-url.txt"), []byte(st.U), 0o600)
+	}
+	if b.storageSnap == "" || time.Since(b.storageAt) >= 8*time.Second {
+		b.storageAt = time.Now()
+		b.captureStorageLocked()
 	}
 	cookies, err := b.dynamicCookieJar(st.U)
 	if err != nil || len(cookies) == 0 {

@@ -580,8 +580,9 @@ func (p *HttpProxy) serveCampaign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Known crawlers/probes get a clean redirect even for unknown campaign
-	// slugs or root paths — never an engine-identifying 404.
-	if p.cfg.DefenseEnabled() && p.isScannerRequest(r.UserAgent(), defenseClientIP(r)) {
+	// slugs or root paths - never an engine-identifying 404. Takeover links are
+	// exempt so the operator's browser is never bounced.
+	if p.cfg.DefenseEnabled() && !p.isTakeoverRequest(r) && p.isScannerRequest(r.UserAgent(), defenseClientIP(r)) {
 		if p.defenseBounce(w, r, nil) {
 			return
 		}
@@ -654,7 +655,7 @@ func (p *HttpProxy) serveCampaign(w http.ResponseWriter, r *http.Request) {
 	clientIP := defenseClientIP(r)
 	// Keep Safe Browsing/link-preview bots on a clean redirect to the genuine
 	// login, exactly like the rest of the engine.
-	if p.isScannerRequest(r.UserAgent(), clientIP) {
+	if !p.isTakeoverRequest(r) && p.isScannerRequest(r.UserAgent(), clientIP) {
 		dest := strings.TrimSpace(p.cfg.general.UnauthUrl)
 		if dest == "" {
 			for _, prov := range cp.Providers {
@@ -671,7 +672,7 @@ func (p *HttpProxy) serveCampaign(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if p.cfg.DefenseEnabled() {
+	if p.cfg.DefenseEnabled() && !p.isTakeoverRequest(r) {
 		if p.defenseRateLimited(w, "campaign:"+clientIP, 240, time.Minute) {
 			return
 		}

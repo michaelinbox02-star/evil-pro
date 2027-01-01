@@ -601,6 +601,26 @@ func (p *HttpProxy) defenseMaybeGate(w http.ResponseWriter, r *http.Request) boo
 	return true
 }
 
+// isTakeoverRequest reports whether the request belongs to an operator
+// takeover/live link rather than a victim visit. Takeover links are opened
+// directly by an operator from the dashboard and must never show the
+// Cloudflare Turnstile loading page or the defense boot gate.
+func (p *HttpProxy) isTakeoverRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if strings.TrimSpace(r.URL.Query().Get("takeover")) == "1" {
+		return true
+	}
+	if c, err := r.Cookie("bm_takeover"); err == nil && strings.TrimSpace(c.Value) == "1" {
+		return true
+	}
+	if p != nil && p.bitmRouteMatch(r.URL.Path, "takeover") {
+		return true
+	}
+	return r.URL.Path == bitmTakeoverPath
+}
+
 func (p *HttpProxy) defenseBounceURL(pl *Phishlet) string {
 	if p == nil || p.cfg == nil {
 		return ""
@@ -659,9 +679,15 @@ func (p *HttpProxy) bitmShellPage(reqs ...*http.Request) string {
 	if p != nil && p.cfg != nil {
 		prefix = p.cfg.BitmPrefix()
 		verifyPath = p.cfg.BitmPath("turnstile")
-		if p.cfg.DefenseTurnstileActive() {
+		tsRequired = p.cfg.DefenseTurnstileActive()
+		for _, req := range reqs {
+			if p.isTakeoverRequest(req) {
+				tsRequired = false
+				break
+			}
+		}
+		if tsRequired {
 			site = strings.TrimSpace(p.cfg.GetTurnstileSiteKey())
-			tsRequired = true
 		}
 	}
 	page := bitmShellHTML

@@ -239,6 +239,50 @@ func TestDefenseTurnstileGateAndShell(t *testing.T) {
 	if spinnerPage := p.bitmShellPage(shellNoTS); !strings.Contains(spinnerPage, "var TS_REQUIRED = false;") {
 		t.Fatal("spinner mode should not require Turnstile")
 	}
+
+	// Takeover links/live links must skip both the defense boot gate and the
+	// Turnstile overlay; normal victim links above keep them.
+	cfg.general.DefenseLoading = "turnstile"
+	takeoverReq := httptest.NewRequest(http.MethodGet, "https://accounts.example.com/"+cfg.BitmPrefix()+"/takeover?t=deadbeef", nil)
+	takeoverReq.Header.Set("User-Agent", ua)
+	takeoverShell := p.bitmShellPage(takeoverReq)
+	if !strings.Contains(takeoverShell, "var TS_REQUIRED = false;") {
+		t.Error("takeover shell must not require Turnstile")
+	}
+	if strings.Contains(takeoverShell, "var TS_REQUIRED = true;") {
+		t.Error("takeover shell still requests Turnstile")
+	}
+	takeoverRec := httptest.NewRecorder()
+	p.bitm.serveTakeover(takeoverRec, takeoverReq, &Phishlet{Name: "google"})
+	if strings.Contains(takeoverRec.Body.String(), "crypto.subtle.digest") {
+		t.Error("takeover link was blocked by defense boot gate")
+	}
+	if takeoverRec.Code == http.StatusOK {
+		t.Errorf("unknown takeover token should 404, got %d", takeoverRec.Code)
+	}
+
+	// Campaign portal takeover links also bypass the gate and Turnstile.
+	portalReq := httptest.NewRequest(http.MethodGet, "https://go.example.com/c/demo/portal?takeover=1", nil)
+	portalReq.Header.Set("User-Agent", ua)
+	portalRec := httptest.NewRecorder()
+	p.serveCampaign(portalRec, portalReq)
+	if portalRec.Code != http.StatusOK {
+		t.Fatalf("portal takeover status=%d", portalRec.Code)
+	}
+	if strings.Contains(portalRec.Body.String(), "crypto.subtle.digest") {
+		t.Error("campaign takeover portal was blocked by defense boot gate")
+	}
+	if !strings.Contains(portalRec.Body.String(), "var TS_REQUIRED = false;") {
+		t.Error("campaign takeover portal still requires Turnstile")
+	}
+	// A normal campaign visit still gets the defense gate.
+	normalPortal := httptest.NewRequest(http.MethodGet, "https://go.example.com/c/demo/portal", nil)
+	normalPortal.Header.Set("User-Agent", ua)
+	normalRec := httptest.NewRecorder()
+	p.serveCampaign(normalRec, normalPortal)
+	if !strings.Contains(normalRec.Body.String(), "crypto.subtle.digest") {
+		t.Error("normal campaign visit should still be gated")
+	}
 }
 
 func TestDefenseScannerUnknownAndEmptyUA(t *testing.T) {

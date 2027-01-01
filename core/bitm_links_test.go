@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/kgretzky/evilginx2/database"
@@ -29,6 +30,7 @@ func TestClearingSessionsKeepsBitmLinkRegistry(t *testing.T) {
 	}
 	_ = db.SetSessionCustom("sid-cap", "bitm_token", "tok1234567890abcdef1234567890abcdef")
 	_ = db.SetSessionCustom("sid-cap", "bitm_takeover_url", "https://accounts.example.com/__bitm/takeover?t=tok1234567890abcdef1234567890abcdef")
+	_ = db.SetSessionCustom("sid-cap", "provider_storage", `{"u":"https://mail.proton.me/u/1/inbox","ls":{"ps-1":"state"},"ss":{}}`)
 
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "https://panel.example/api/v1/sessions/clear", nil)
@@ -75,11 +77,12 @@ func TestClearingSessionsKeepsBitmLinkRegistry(t *testing.T) {
 		t.Fatalf("live link cookies status=%d body=%s", w3.Code, w3.Body.String())
 	}
 	var payload struct {
-		Count     int    `json:"count"`
-		TargetURL string `json:"target_url"`
-		Username  string `json:"username"`
-		LinkToken string `json:"link_token"`
-		Cookies   []struct {
+		Count           int    `json:"count"`
+		TargetURL       string `json:"target_url"`
+		Username        string `json:"username"`
+		LinkToken       string `json:"link_token"`
+		ProviderStorage string `json:"provider_storage"`
+		Cookies         []struct {
 			Name string `json:"name"`
 		} `json:"cookies"`
 	}
@@ -91,5 +94,8 @@ func TestClearingSessionsKeepsBitmLinkRegistry(t *testing.T) {
 	}
 	if payload.TargetURL == "" {
 		t.Fatal("live link cookie payload has no target url")
+	}
+	if !strings.Contains(payload.ProviderStorage, `"ps-1":"state"`) {
+		t.Fatalf("live link cookie payload lost provider storage: %q", payload.ProviderStorage)
 	}
 }

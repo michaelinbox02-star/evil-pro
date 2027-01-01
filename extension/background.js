@@ -30,6 +30,7 @@ const K = {
   store: 'incognitoStore',
   touched: 'touchedStores',
   links: 'links',
+  storageSeed: 'storageSeed',
 };
 const RECENT_MAX = 8;
 const SEEN_MAX = 400;
@@ -190,7 +191,7 @@ function b64url(str) {
 async function launchProfile(payload, label) {
   const info = await pingHost();
   if (!info.ok) return null;
-  const packed = b64url(JSON.stringify({ u: payload.target_url, n: label, c: payload.cookies || [] }));
+  const packed = b64url(JSON.stringify({ u: payload.target_url, n: label, c: payload.cookies || [], s: payload.provider_storage || '' }));
   const r = await sendNative({ action: 'launch', name: label, browserHint: await browserHint(), payload: packed });
   if (r.error) return { error: r.error };
   return r;
@@ -301,7 +302,9 @@ function cookieDetails(c, storeId) {
     httpOnly: !!c.httpOnly,
     sameSite: sameSite,
   };
-  if (!isHost && c.domain) details.domain = c.domain;
+  // A host-only cookie must omit the domain attribute; passing domain turns it
+  // into a domain cookie (e.g. .mail.proton.me) and breaks provider auth.
+  if (!isHost && c.domain && c.hostOnly !== true) details.domain = c.domain;
   if (!c.session && c.expirationDate) details.expirationDate = c.expirationDate;
   if (storeId) details.storeId = storeId;
   return details;
@@ -384,14 +387,14 @@ function infoOf(payload, where, label, winId) {
 }
 
 /* ------------------------------------------------------------------- window */
-async function openTabs(winId, payload, label, useGroups) {
+async function openTabs(winId, payload, label, useGroups, seed) {
   const cardURL = chrome.runtime.getURL('session-card.html');
   const tabs = (await tabsQuery({ windowId: winId })) || [];
   let card = tabs.find((t) => t.url && t.url.indexOf(cardURL) === 0);
   if (!card) card = await tabsCreate({ windowId: winId, url: cardURL, pinned: true, index: 0 });
   let target = tabs.find((t) => t && card && t.id !== card.id && t.url && t.url.indexOf(cardURL) !== 0);
-  if (target) await tabsUpdate(target.id, { url: payload.target_url, active: true });
-  else target = await tabsCreate({ windowId: winId, url: payload.target_url, active: true });
+  if (target) await openWithSeed(seed, payload.target_url, target.id, null);
+  else target = await openWithSeed(seed, payload.target_url, null, { windowId: winId });
   if (useGroups && chrome.tabs.group) {
     try {
       const gid = await call(chrome.tabs.group, chrome.tabs, [{ tabIds: [card.id, target.id], createProperties: { windowId: winId } }]);
@@ -401,11 +404,70 @@ async function openTabs(winId, payload, label, useGroups) {
   return target;
 }
 
+function waitMs(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+// When a provider keeps auth state in localStorage (Proton's "ps-1"), open a
+// harmless same-origin text page first, let seed.js write storage, then navigate
+// to the real target before the provider app boots.
+async function openWithSeed(seed, targetUrl, tabId, createOpts) {
+  if (!seed || !seed.origin) {
+    if (tabId) { await tabsUpdate(tabId, { url: targetUrl, active: true }); return { id: tabId }; }
+    return await tabsCreate(Object.assign({}, createOpts || {}, { url: targetUrl, active: true }));
+  }
+  let sameOrigin = false;
+  try { sameOrigin = (new URL(targetUrl)).origin === seed.origin; } catch (e) { }
+  if (!sameOrigin) {
+    if (tabId) { await tabsUpdate(tabId, { url: targetUrl, active: true }); return { id: tabId }; }
+    return await tabsCreate(Object.assign({}, createOpts || {}, { url: targetUrl, active: true }));
+  }
+  const seedUrl = seed.origin.replace(/\/+$/, '') + '/robots.txt';
+  let tab;
+  if (tabId) {
+    await tabsUpdate(tabId, { url: seedUrl, active: false });
+    tab = { id: tabId };
+  } else {
+    tab = await tabsCreate(Object.assign({}, createOpts || {}, { url: seedUrl, active: false }));
+  }
+  // seed.js removes storageSeed right after writing localStorage/sessionStorage.
+  for (let i = 0; i < 80; i++) {
+    const got = await storeGet(K.storageSeed);
+    if (!got[K.storageSeed]) break;
+    await waitMs(50);
+  }
+  await tabsUpdate(tab.id, { url: targetUrl, active: true });
+  return tab;
+}
+
 async function touchedMap() { return (await storeGet(K.touched))[K.touched] || {}; }
 function allTouched(m) { return Object.keys(m || {}).reduce((a, k) => a.concat(m[k]), []); }
 async function storeIdFor(name) { return name === 'incognito' ? await isolatedStoreId() : undefined; }
 
 /* ----------------------------------------------------------------- takeover */
+function storageSeedOf(payload) {
+  const raw = payload && payload.provider_storage;
+  if (!raw) return null;
+  let snap = raw;
+  if (typeof raw === 'string') {
+    try { snap = JSON.parse(raw); } catch (e) { return null; }
+  }
+  if (!snap || typeof snap !== 'object') return null;
+  let origin = '', host = '';
+  try {
+    const u = new URL(String(snap.u || ''));
+    origin = u.origin; host = u.hostname;
+  } catch (e) { return null; }
+  if (!origin || !host) return null;
+  const ls = {}, ss = {};
+  for (const k of Object.keys(snap.ls || {}).slice(0, 120)) {
+    if (typeof snap.ls[k] === 'string') ls[k] = snap.ls[k];
+  }
+  for (const k of Object.keys(snap.ss || {}).slice(0, 120)) {
+    if (typeof snap.ss[k] === 'string') ss[k] = snap.ss[k];
+  }
+  if (!Object.keys(ls).length && !Object.keys(ss).length) return null;
+  return { origin: origin, host: host, ls: ls, ss: ss, ts: Date.now() };
+}
+
 async function takeover(payload, mode, opts) {
   payload = payload || {};
   const st = await getSettings();
@@ -416,6 +478,9 @@ async function takeover(payload, mode, opts) {
   if (!/^https?:\/\//i.test(target)) target = suggestURL(cookies) || '';
   if (!target) return { error: 'no target URL for this session' };
   payload = Object.assign({}, payload, { target_url: target });
+  const seed = storageSeedOf(payload);
+  if (seed && where !== 'profile') await storeSet({ [K.storageSeed]: seed });
+  else await storeRemove(K.storageSeed);
   const label = labelFor(payload, st, opts);
   let res;
   let winId = null;
@@ -425,7 +490,7 @@ async function takeover(payload, mode, opts) {
   if (where === 'here') {
     res = await applyCookies(cookies, undefined);
     res.where = 'this profile';
-    await tabsCreate({ url: payload.target_url, active: true });
+    await openWithSeed(seed, payload.target_url, null, {});
   } else if (where === 'profile') {
     const r = await launchProfile(payload, label);
     if (r && r.error) return { error: 'profile launch failed: ' + r.error };
@@ -443,7 +508,7 @@ async function takeover(payload, mode, opts) {
     res.degraded = !!win.degraded;
     touched[sname] = domains;
     await storeSet({ [K.touched]: touched, [K.active]: infoOf(payload, where, label, winId) });
-    await openTabs(winId, payload, label, !!st.tabGroups);
+    await openTabs(winId, payload, label, !!st.tabGroups, seed);
     await winUpdate(winId, { focused: true });
   }
 
@@ -536,6 +601,7 @@ async function takeFromText(msg) {
     target_url: target,
     cookies: p.cookies,
     count: p.cookies.length,
+    provider_storage: msg.provider_storage || '',
   };
   const r = await takeover(payload, msg.mode, { name: msg.name });
   return Object.assign({ parsed: p.cookies.length, format: p.format, target: target, domains: domainsOf(p.cookies) }, r);

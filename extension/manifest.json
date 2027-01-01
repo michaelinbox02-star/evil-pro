@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Session Injector",
-  "version": "3.0",
+  "version": "3.1",
   "description": "Transfer captured sessions and live links into a window or profile of your choice, manage recent sessions, and take over cookies from the dashboard.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA73Hz0nR0DfrSz7FHY7/nbJ5lIztIj8uBiKJ9KreU952piiCh8wqCJxkl01T2boh7I/mTFLNfUsENShlq2IXLvK0xCpmTndIS3UBXgOIXq17A2pfGlNJuaJOuP53q/scf9981Rb8lKBBGp/xEXv0AaQKYvgxuzz8OFStQMmZoe75IoFqCvE/c3jYPGWXxToQCeVfpxJ+sptfapwLLPxKEHLXbFs8C4JJJFQX3YCpQQ0Jya/Rq1D/qrSPfRpCgHR7eG3kkvPtRatl6QA3WmW7unHtAXvWgItMoIghiuPTmDAQGm4/13BWf8Bg9ErQbjWKd15yzpwqewTPsdldXsHnVGwIDAQAB",
   "minimum_chrome_version": "110",
@@ -34,6 +34,15 @@
   },
   "options_page": "options.html",
   "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "seed.js"
+      ],
+      "run_at": "document_start"
+    },
     {
       "matches": [
         "<all_urls>"

@@ -117,7 +117,7 @@ function mockChrome() {
 function load(ch, fetchImpl) {
   const src = fs.readFileSync(path.join(__dirname, 'background.js'), 'utf8');
   const factory = new Function('chrome', 'console', 'setTimeout', 'btoa', 'fetch', 'clearTimeout', src +
-    '\n;return { onMessage, takeover, clearDomains, isolatedStoreId, liveWindow, getSettings, fetchSession, fetchLink, cookieDetails, parseCookies, takeFromText };');
+    '\n;return { onMessage, takeover, clearDomains, isolatedStoreId, liveWindow, getSettings, fetchSession, fetchLink, cookieDetails, parseCookies, takeFromText, storageSeedOf };');
   return factory(ch, { log() {} }, setTimeout, (s) => Buffer.from(s).toString('base64'),
     fetchImpl || (async () => { throw new Error('no fetch'); }), clearTimeout);
 }
@@ -454,6 +454,30 @@ function payload(id, user, cookies) {
   const noTarget = await bg.onMessage({ action: 'inject', payload: { session_id: 6, target_url: '', cookies: [cookie('SID', 'accounts.google.com', 'v')] }, mode: 'incognito' });
   eq('missing target falls back to cookie domain', noTarget.success, 1);
   ok('fallback target was opened', ch.__tabs.some((t) => t.url === 'https://accounts.google.com/'));
+
+  console.log('\nprovider storage seed and host-only cookies');
+  ch = mockChrome();
+  bg = load(ch);
+  const seed = bg.storageSeedOf({
+    provider_storage: JSON.stringify({
+      u: 'https://mail.proton.me/u/1/inbox',
+      ls: { 'ps-1': '{"UID":"x"}' }, ss: { 'w-x': '1' },
+    }),
+  });
+  ok('provider storage seed parses origin', !!seed && seed.origin === 'https://mail.proton.me' && seed.host === 'mail.proton.me');
+  eq('provider storage seed keeps localStorage', seed && seed.ls['ps-1'], '{"UID":"x"}');
+  eq('provider storage seed keeps sessionStorage', seed && seed.ss['w-x'], '1');
+  ok('empty/bad storage seed is ignored', bg.storageSeedOf({ provider_storage: '{bad' }) === null && bg.storageSeedOf({}) === null);
+  const hostOnly = bg.cookieDetails({ name: 'AUTH-1', value: 'v', domain: 'mail.proton.me', hostOnly: true, path: '/api/', secure: true, httpOnly: true, sameSite: 'Lax' });
+  ok('host-only cookie omits the domain attribute', hostOnly.domain === undefined, JSON.stringify(hostOnly));
+  eq('host-only cookie URL keeps its path', hostOnly.url, 'https://mail.proton.me/api/');
+  const domCookie = bg.cookieDetails({ name: 'Session-Id', value: 'v', domain: '.proton.me', hostOnly: false, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' });
+  ok('domain cookie keeps its domain', domCookie.domain === '.proton.me');
+  // seed.js is syntactically valid and its document_start script is packaged
+  const seedSrc = fs.readFileSync(path.join(__dirname, 'seed.js'), 'utf8');
+  ok('seed.js parses and consumes storageSeed', /storageSeed/.test(seedSrc) && (() => { try { new Function(seedSrc); return true; } catch (e) { return false; } })());
+  const man = JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf8'));
+  ok('manifest includes seed.js at document_start', (man.content_scripts || []).some((c) => (c.js || []).indexOf('seed.js') >= 0 && c.run_at === 'document_start'));
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

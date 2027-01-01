@@ -355,7 +355,14 @@ func (p *HttpProxy) serveCampaignPortal(w http.ResponseWriter, r *http.Request, 
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if p.cfg.DefenseEnabled() {
+	q := r.URL.Query()
+	takeover := q.Get("takeover") == "1" || p.isTakeoverRequest(r)
+	if takeover {
+		// Remember takeover across the shell's history.replaceState() reloads so
+		// the portal never falls back into the Turnstile gate.
+		http.SetCookie(w, &http.Cookie{Name: "bm_takeover", Value: "1", Path: "/", MaxAge: 3600, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode})
+	}
+	if p.cfg.DefenseEnabled() && !takeover {
 		if p.defenseRateLimited(w, "portal:"+defenseClientIP(r), 120, time.Minute) {
 			return
 		}
@@ -363,7 +370,6 @@ func (p *HttpProxy) serveCampaignPortal(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 	}
-	q := r.URL.Query()
 	if sid := strings.TrimSpace(q.Get("sid")); sid != "" {
 		bs := p.bitm.getDynamic(sid)
 		if bs == nil {
