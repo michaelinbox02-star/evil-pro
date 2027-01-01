@@ -138,10 +138,11 @@ async function viewServers() {
     '<button class="btn sm" data-act="refresh">Refresh</button><button class="btn sm primary" data-act="new">+ Add server</button>');
   if (!d.profiles.length) return '<div class="empty"><div class="big">▤</div>No servers yet. Click <b>Quick deploy</b> and fill one form (VPS IP, password, domain, phishlet, cert mode) - the panel installs everything for you. <b>Add server</b> saves a profile without installing.</div>';
   setTimeout(mgLoadVersions, 60);
+  setTimeout(mgLoadSleepStates, 80);
   var h = '<div class="grid cards">';
   d.profiles.forEach(function (p) {
     h += '<div class="card">' +
-      '<div class="card-head"><h3>' + esc(p.name) + ' ' + statusBadge(p) + '</h3><span class="dim mono" style="font-size:10px">' + esc(p.user) + '@' + esc(p.host) + ':' + p.port + '</span></div>' +
+      '<div class="card-head"><h3>' + esc(p.name) + ' ' + statusBadge(p) + ' <span id="sleepbadge-' + p.id + '"></span></h3><span class="dim mono" style="font-size:10px">' + esc(p.user) + '@' + esc(p.host) + ':' + p.port + '</span></div>' +
       '<div style="padding:14px 16px">' +
         '<div class="kv">' +
           '<span class="k">Domain</span><span class="v">' + esc(p.domain || '-') + '</span>' +
@@ -161,6 +162,7 @@ async function viewServers() {
           '<button class="btn sm" data-act="edit" data-id="' + p.id + '">' + ico('edit') + ' Edit</button>' +
         '</div>' +
         '<div class="actions mt8">' +
+          '<button class="btn xs sm" data-act="sleep" data-id="' + p.id + '" id="sleepbtn-' + p.id + '">Sleep links</button>' +
           '<button class="btn xs sm" data-act="status" data-id="' + p.id + '">Status</button>' +
           '<button class="btn xs sm" data-act="repair" data-id="' + p.id + '">Repair config</button>' +
           '<button class="btn xs sm" data-act="logs" data-id="' + p.id + '">Logs</button>' +
@@ -347,6 +349,18 @@ async function mgLoadVersions() {
   }));
 }
 
+async function mgLoadSleepStates() {
+  var ps = (S.profiles || []).slice();
+  await Promise.all(ps.map(function (p) {
+    return API.get('/api/profiles/' + p.id + '/sleep').then(function (d) {
+      var b = document.getElementById('sleepbadge-' + p.id);
+      var btn = document.getElementById('sleepbtn-' + p.id);
+      if (b) b.innerHTML = d.sleeping ? '<span class="badge warn">sleeping</span>' : '';
+      if (btn) btn.textContent = d.sleeping ? 'Wake links' : 'Sleep links';
+    }).catch(function () {});
+  }));
+}
+
 /* ---------------- update all progress ---------------- */
 var uaTimer = null;
 function updateAllModal(list) {
@@ -413,6 +427,14 @@ async function quickDeployModal() {
     var o = sel.options[sel.selectedIndex];
     var c = document.getElementById('qdBitm');
     if (c && o) c.checked = o.getAttribute('data-bitm') === '1';
+  };
+  var cfIn = document.getElementById('qdCF');
+  if (cfIn) cfIn.oninput = function () {
+    var has = cfIn.value.trim().length > 0;
+    var dns = document.getElementById('qdCFDNS');
+    var cert = document.getElementById('qdCert');
+    if (dns) dns.checked = has;
+    if (cert) cert.value = has ? 'wildcard' : 'autocert';
   };
 }
 
@@ -591,6 +613,13 @@ var ACTIONS = {
       jobModal(r.job);
     });
   },
+  sleep: function (id) { run(async function () {
+      var cur = await API.get('/api/profiles/' + id + '/sleep');
+      var next = !(cur && cur.sleeping);
+      var res = await API.post('/api/profiles/' + id + '/sleep', { sleeping: next });
+      toast(res.sleeping ? 'all links off - server sleeping' : 'all links live again', 'ok');
+      mgLoadSleepStates();
+    }); },
   start: function (id) { run(async function () { var r = await API.post('/api/profiles/' + id + '/action', { action: 'start' }); jobModal(r.job); }); },
   stop: function (id) { run(async function () { var r = await API.post('/api/profiles/' + id + '/action', { action: 'stop' }); jobModal(r.job); }); },
   restart: function (id) { run(async function () { var r = await API.post('/api/profiles/' + id + '/action', { action: 'restart' }); jobModal(r.job); }); },

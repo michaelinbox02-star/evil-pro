@@ -368,6 +368,21 @@ func (t *Terminal) handleConfig(args []string) error {
 			}
 			log.Info("defense loading screen set to: %s", t.cfg.DefenseLoadingMode())
 			return nil
+		case "sleep":
+			switch strings.ToLower(args[1]) {
+			case "on", "true":
+				if err := t.p.SetSleeping(true); err != nil {
+					return err
+				}
+				return nil
+			case "off", "false":
+				if err := t.p.SetSleeping(false); err != nil {
+					return err
+				}
+				return nil
+			default:
+				return fmt.Errorf("usage: config sleep on|off")
+			}
 		case "unauth_redirect":
 			switch args[1] {
 			case "on":

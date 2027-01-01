@@ -413,6 +413,49 @@ func (a *App) handleTest(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleSleep proxies the per-engine global link switch. GET reports the
+// sleeping state; POST {"sleeping": true|false} turns all public links off/on.
+func (a *App) handleSleep(w http.ResponseWriter, r *http.Request) {
+	p := a.store.Get(r.PathValue("id"))
+	if p == nil {
+		jsonErr(w, 404, "profile not found")
+		return
+	}
+	var out struct {
+		Sleeping bool `json:"sleeping"`
+	}
+	if r.Method == http.MethodGet {
+		code, err := a.engineCall(p, "GET", "sleep", nil, &out)
+		if err != nil {
+			jsonErr(w, 502, "engine unreachable: "+err.Error())
+			return
+		}
+		if code != 200 {
+			jsonErr(w, 502, fmt.Sprintf("engine returned HTTP %d", code))
+			return
+		}
+		writeJSON(w, 200, map[string]interface{}{"sleeping": out.Sleeping})
+		return
+	}
+	var in struct {
+		Sleeping bool `json:"sleeping"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		jsonErr(w, 400, "invalid body")
+		return
+	}
+	code, err := a.engineCall(p, "POST", "sleep", map[string]interface{}{"sleeping": in.Sleeping}, &out)
+	if err != nil {
+		jsonErr(w, 502, "engine unreachable: "+err.Error())
+		return
+	}
+	if code != 200 {
+		jsonErr(w, 502, fmt.Sprintf("engine returned HTTP %d", code))
+		return
+	}
+	writeJSON(w, 200, map[string]interface{}{"sleeping": out.Sleeping})
+}
+
 func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 	p := a.store.Get(r.PathValue("id"))
 	if p == nil {
@@ -566,8 +609,13 @@ func (a *App) handleHandoff(w http.ResponseWriter, r *http.Request) {
 		"dashboard_pass": p.DashboardPass,
 	}
 	if p.Domain != "" {
-		out["dashboard_https"] = "https://" + p.DashboardSub + "." + p.Domain
+		panelURL := "https://" + p.DashboardSub + "." + p.Domain
+		out["dashboard_http"] = panelURL
+		out["dashboard_https"] = panelURL
 		out["lure"] = "https://login." + p.Domain + "/auth/login"
+	}
+	if p.Domain == "" || strings.HasPrefix(p.EngineURL, "http://") {
+		out["dashboard_http"] = "http://" + p.Host + ":5000"
 	}
 	// Front links, when any page has one deployed: the operator copies these into
 	// a campaign instead of the plain subdomain link.

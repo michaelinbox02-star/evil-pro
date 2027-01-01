@@ -344,6 +344,7 @@ func (ds *DashboardServer) handleOverview(w http.ResponseWriter, r *http.Request
 		"top_countries":     topCountries,
 		"enabled_phishlets": enabledCount,
 		"lures":             lureCount,
+		"sleeping":          ds.cfg.IsSleeping(),
 	})
 }
 
@@ -2521,6 +2522,7 @@ func (ds *DashboardServer) handleConfigGet(w http.ResponseWriter, r *http.Reques
 			"turnstile_site_key": c.GetTurnstileSiteKey(),
 			"turnstile_set":      c.GetTurnstileSecretKey() != "",
 			"defense_loading":    c.DefenseLoadingMode(),
+			"sleeping":           c.IsSleeping(),
 			"front":              c.GetFront(),
 			"bitm_max_sessions":  c.GetBitmMaxSessions(),
 		},
@@ -2734,6 +2736,12 @@ func (ds *DashboardServer) applyConfig(key, value string) error {
 		return c.SetFront(value)
 	case "defense_loading":
 		return c.SetDefenseLoadingMode(value)
+	case "sleep_mode", "sleeping":
+		on := parseBool(value)
+		if ds.hp != nil {
+			return ds.hp.SetSleeping(on)
+		}
+		return c.SetSleepMode(on)
 	case "autocert":
 		c.EnableAutocert(parseBool(value))
 		ds.manageCerts(false)

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -166,7 +167,9 @@ func (a *App) setupBitmDeps(j *Job, c *SSH, arch string) error {
 
 // applyHardening applies the host hardening set in one idempotent pass: sysctl
 // limits, sshd connection limits, a 2 GB swapfile when none exists, and ufw.
-func (a *App) applyHardening(j *Job, c *SSH, isApt bool) {
+// secureDashboard binds/closes the plaintext dashboard port; cfProxy restricts
+// public 80/443 to Cloudflare's published ranges.
+func (a *App) applyHardening(j *Job, c *SSH, isApt bool, secureDashboard bool, cfProxy bool) {
 	j.log("── hardening (sysctl, sshd, swap, firewall)")
 	sysctl := "fs.file-max = 500000\nnet.core.somaxconn = 8192\nnet.ipv4.tcp_fin_timeout = 15\nnet.ipv4.tcp_max_syn_backlog = 8192\nvm.swappiness = 10\n"
 	if err := c.Upload([]byte(sysctl), "/etc/sysctl.d/99-evilpro.conf", 0o644); err == nil {
@@ -182,14 +185,57 @@ func (a *App) applyHardening(j *Job, c *SSH, isApt bool) {
 		j.logf("warning: swap setup failed: %v", out)
 	}
 	if isApt {
-		for _, r := range []string{"22/tcp", "53/udp", "80/tcp", "443/tcp", "5000/tcp"} {
+		for _, r := range []string{"22/tcp", "53/udp", "80/tcp", "443/tcp"} {
 			jrun(j, c, "ufw allow "+r)
+		}
+		if secureDashboard {
+			jrun(j, c, "ufw --force delete allow 5000/tcp >/dev/null 2>&1 || true")
+		} else {
+			jrun(j, c, "ufw allow 5000/tcp")
 		}
 		jrun(j, c, "ufw allow out to 149.154.160.0/20")
 		jrun(j, c, "ufw allow out to 91.108.4.0/22")
 		jrun(j, c, "ufw allow out to 91.108.56.0/22")
+		if cfProxy {
+			if !a.lockUFWToCloudflare(j, c) {
+				j.log("warning: could not apply Cloudflare-only firewall; keeping 80/443 open")
+			}
+		}
 		jrun(j, c, "ufw --force enable")
 	}
+}
+
+// lockUFWToCloudflare replaces open 80/443 rules with Cloudflare's published
+// IPv4/IPv6 ranges. Returns false without touching the rules if the lists
+// cannot be fetched or parsed.
+func (a *App) lockUFWToCloudflare(j *Job, c *SSH) bool {
+	out4, err4 := c.Run("curl -fsSL --max-time 20 https://www.cloudflare.com/ips-v4")
+	out6, err6 := c.Run("curl -fsSL --max-time 20 https://www.cloudflare.com/ips-v6")
+	if err4 != nil || err6 != nil {
+		return false
+	}
+	var cidrs []string
+	for _, raw := range strings.Split(out4+"\n"+out6, "\n") {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		if _, _, err := net.ParseCIDR(s); err != nil {
+			return false
+		}
+		cidrs = append(cidrs, s)
+	}
+	if len(cidrs) == 0 {
+		return false
+	}
+	for _, cidr := range cidrs {
+		c.Run(fmt.Sprintf("ufw allow from %s to any port 80 proto tcp", cidr))
+		c.Run(fmt.Sprintf("ufw allow from %s to any port 443 proto tcp", cidr))
+	}
+	c.Run("ufw --force delete allow 80/tcp")
+	c.Run("ufw --force delete allow 443/tcp")
+	j.logf("firewall: 80/443 restricted to %d Cloudflare ranges", len(cidrs))
+	return true
 }
 
 // ---------------------------------------------------------------------------
@@ -329,6 +375,18 @@ func (a *App) resolveBinary(arch string) (string, error) {
 	return out, nil
 }
 
+func (a *App) selectedPhishletBitm(p *Profile) bool {
+	if p == nil {
+		return false
+	}
+	for _, m := range a.localPhishletsMeta() {
+		if name, _ := m["name"].(string); strings.EqualFold(name, p.Phishlet) {
+			b, _ := m["bitm"].(bool)
+			return b
+		}
+	}
+	return false
+}
 func (a *App) phishletFiles(p *Profile) (map[string][]byte, error) {
 	dir := filepath.Join(a.store.Settings().RepoDir, "phishlets")
 	out := map[string][]byte{}
@@ -621,7 +679,7 @@ func (a *App) runInstall(j *Job, p *Profile, opts InstallOpts) error {
 			return err
 		}
 	}
-	if opts.BitM {
+	if opts.BitM || a.selectedPhishletBitm(p) {
 		if err := a.setupBitmDeps(j, c, pr.Arch); err != nil {
 			return err
 		}
@@ -717,33 +775,42 @@ func (a *App) runInstall(j *Job, p *Profile, opts InstallOpts) error {
 		}
 	}
 
-	// systemd -----------------------------------------------------------------
-	j.log("── systemd unit")
-	if err := c.Upload([]byte(systemdUnit(p)), "/etc/systemd/system/evilginx.service", 0o644); err != nil {
-		return err
-	}
-
-	// dns + certificate -------------------------------------------------------
-	if opts.WithCF && p.CFToken != "" {
-		j.log("── cloudflare DNS")
-		if err := a.setupCF(j, p, ip); err != nil {
-			j.logf("warning: DNS step failed: %v", err)
-		}
-	}
+	// wildcard certificate (DNS-01 uses the Cloudflare API only) --------------
+	wildcardOK := false
 	if wildcard {
 		if p.CFToken != "" {
-			j.log("── wildcard certificate (DNS-01)")
+			j.log("wildcard certificate (DNS-01)")
 			if err := a.setupWildcardCert(j, c, p); err != nil {
 				j.logf("warning: wildcard cert failed, falling back to autocert: %v", err)
+			} else {
+				wildcardOK = true
 			}
 		} else {
 			j.log("warning: wildcard cert requested but no Cloudflare token - falling back to autocert")
 		}
 	}
 
+	// dns + cloudflare edge ---------------------------------------------------
+	cfProxied := false
+	if opts.WithCF && p.CFToken != "" {
+		j.log("cloudflare DNS")
+		prox, err := a.setupCF(j, p, ip, wildcardOK)
+		if err != nil {
+			j.logf("warning: DNS step failed: %v", err)
+		} else {
+			cfProxied = prox
+		}
+	}
+
+	// systemd -----------------------------------------------------------------
+	j.log("systemd unit")
+	if err := c.Upload([]byte(systemdUnit(p, wildcardOK)), "/etc/systemd/system/evilginx.service", 0o644); err != nil {
+		return err
+	}
+
 	// hardening bundle (firewall, sysctl, sshd, swap) ------------------------
 	if opts.Harden {
-		a.applyHardening(j, c, isApt)
+		a.applyHardening(j, c, isApt, wildcardOK, cfProxied)
 	}
 
 	// geoip -------------------------------------------------------------------
@@ -770,7 +837,30 @@ func (a *App) runInstall(j *Job, p *Profile, opts InstallOpts) error {
 		return err
 	}
 
-	return a.verify(j, c, p, dir)
+	if err := a.verify(j, c, p, dir); err != nil {
+		return err
+	}
+	if p.ID != "" && p.Domain != "" {
+		_, _, _, res := j.snack()
+		code := ""
+		if res != nil {
+			code = res["dashboard_local_https"]
+		}
+		sub := strings.TrimSpace(p.DashboardSub)
+		if sub == "" {
+			sub = "panel"
+		}
+		panelURL := "https://" + sub + "." + p.Domain
+		if code == "200" || code == "301" || code == "302" {
+			a.store.Update(p.ID, func(pp *Profile) { pp.EngineURL = panelURL })
+			j.logf("panel engine URL: %s", panelURL)
+		} else if !wildcardOK {
+			fallback := "http://" + p.Host + ":5000"
+			a.store.Update(p.ID, func(pp *Profile) { pp.EngineURL = fallback })
+			j.logf("panel engine URL (fallback): %s", fallback)
+		}
+	}
+	return nil
 }
 
 // runUpdate pushes the local binary to a server with guards: upload to a
@@ -1022,9 +1112,28 @@ func (a *App) verify(j *Job, c *SSH, p *Profile, dir string) error {
 		res["dashboard_local"] = strings.TrimSpace(dash)
 	}
 
-	res["dashboard_http"] = "http://" + p.Host + ":5000"
 	if p.Domain != "" {
-		res["dashboard_https"] = "https://" + p.DashboardSub + "." + p.Domain
+		dom := strings.TrimSpace(p.Domain)
+		sub := strings.TrimSpace(p.DashboardSub)
+		if sub == "" {
+			sub = "panel"
+		}
+		panelHost := sub + "." + dom
+		panelURL := "https://" + panelHost + "/login"
+		res["dashboard_http"] = "https://" + panelHost
+		res["dashboard_https"] = "https://" + panelHost
+		// Verify the HTTPS panel vhost directly against the local listener so
+		// the result does not depend on DNS propagation timing.
+		outp, _ := c.Run(fmt.Sprintf("curl -sk -o /dev/null -w '%%{http_code}' --max-time 12 --resolve %s:443:127.0.0.1 %s",
+			shq(panelHost), shq(panelURL)))
+		code := strings.TrimSpace(outp)
+		res["dashboard_local_https"] = code
+		if !(code == "200" || code == "301" || code == "302") {
+			res["dashboard_http"] = "http://" + p.Host + ":5000"
+		}
+		j.logf("panel HTTPS (local): %s", code)
+	} else {
+		res["dashboard_http"] = "http://" + p.Host + ":5000"
 	}
 	res["lure"] = lure
 	res["panel_dir"] = dir
@@ -1059,12 +1168,16 @@ func (a *App) buildConfig(p *Profile, opts InstallOpts, ip string) []byte {
 		"dashboard_pass":       p.DashboardPass,
 		"dashboard_sub":        p.DashboardSub,
 		"dashboard_user":       p.DashboardUser,
+		"defense_enabled":      true,
+		"defense_loading":      "spinner",
+		"defense_prefix":       "__d" + rndHex(4),
 		"dns_port":             53,
 		"domain":               p.Domain,
 		"external_ipv4":        ip,
 		"http_port":            0,
 		"https_port":           443,
 		"ipv4":                 "",
+		"sleep_mode":           false,
 		"strip_headers":        true,
 		"telegram_enabled":     false,
 		"teletoken":            "",
@@ -1099,9 +1212,13 @@ func (a *App) buildConfig(p *Profile, opts InstallOpts, ip string) []byte {
 	})
 }
 
-func systemdUnit(p *Profile) string {
-	flags := fmt.Sprintf("    -p %s/phishlets \\\n    -c %s/cfg \\\n    -noterm \\\n    -geoip-db %s/cfg/GeoIP \\\n    -dashboard 0.0.0.0:5000 \\\n    -dashboard-user %s \\\n    -dashboard-pass %s",
-		p.InstallDir, p.InstallDir, p.InstallDir, p.DashboardUser, p.DashboardPass)
+func systemdUnit(p *Profile, secureDashboard bool) string {
+	dashBind := "0.0.0.0:5000"
+	if secureDashboard {
+		dashBind = "127.0.0.1:5000"
+	}
+	flags := fmt.Sprintf("    -p %s/phishlets \\\n    -c %s/cfg \\\n    -noterm \\\n    -geoip-db %s/cfg/GeoIP \\\n    -dashboard %s \\\n    -dashboard-user %s \\\n    -dashboard-pass %s",
+		p.InstallDir, p.InstallDir, p.InstallDir, dashBind, p.DashboardUser, p.DashboardPass)
 	if p.Debug {
 		flags += " \\\n    -debug"
 	}
@@ -1160,25 +1277,36 @@ func net4(s string) bool {
 	return true
 }
 
-func (a *App) setupCF(j *Job, p *Profile, ip string) error {
+func (a *App) setupCF(j *Job, p *Profile, ip string, allowProxy bool) (bool, error) {
 	if ip == "" {
-		return fmt.Errorf("could not determine server public IP")
+		return false, fmt.Errorf("could not determine server public IP")
 	}
 	if err := cfVerify(p.CFToken); err != nil {
-		return err
+		return false, err
 	}
 	zone, err := cfZoneID(p.CFToken, p.Domain)
 	if err != nil {
-		return err
+		return false, err
 	}
 	j.logf("zone id: %s", zone)
-	for _, name := range []string{p.Domain, "*." + p.Domain} {
-		if err := cfEnsureA(p.CFToken, zone, name, ip); err != nil {
-			return err
+	proxied := false
+	if allowProxy {
+		if err := cfSetSSLStrict(p.CFToken, zone); err != nil {
+			j.logf("warning: Cloudflare SSL strict unavailable (%v) - keeping DNS-only", err)
+		} else {
+			proxied = true
+			for _, w := range cfApplyEdgeHardening(p.CFToken, zone) {
+				j.logf("warning: Cloudflare edge setting: %s", w)
+			}
 		}
-		j.logf("  A %s → %s", name, ip)
 	}
-	return nil
+	for _, name := range []string{p.Domain, "*." + p.Domain} {
+		if err := cfEnsureARecord(p.CFToken, zone, name, ip, proxied); err != nil {
+			return false, err
+		}
+		j.logf("  A %s -> %s (proxied=%v)", name, ip, proxied)
+	}
+	return proxied, nil
 }
 
 func (a *App) setupWildcardCert(j *Job, c *SSH, p *Profile) error {
@@ -1254,6 +1382,23 @@ func (a *App) ensureConfig(j *Job, c *SSH, p *Profile) {
 	}
 	if _, ok := g["unauth_redirect"]; !ok {
 		g["unauth_redirect"] = true
+		changed = true
+	}
+	if _, ok := g["defense_enabled"]; !ok {
+		g["defense_enabled"] = true
+		changed = true
+	}
+	if pfx, _ := g["defense_prefix"].(string); strings.TrimSpace(pfx) == "" {
+		g["defense_prefix"] = "__d" + rndHex(4)
+		changed = true
+		j.logf("config: generated defense prefix")
+	}
+	if dl, _ := g["defense_loading"].(string); dl == "" {
+		g["defense_loading"] = "spinner"
+		changed = true
+	}
+	if _, ok := g["sleep_mode"]; !ok {
+		g["sleep_mode"] = false
 		changed = true
 	}
 	if _, ok := g["strip_headers"]; !ok {

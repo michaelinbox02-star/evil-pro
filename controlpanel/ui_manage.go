@@ -923,8 +923,8 @@ Object.assign(ACTIONS, {
   'mg-tg-test': function () { run(async function () { await API.post(ep('integrations/telegram/test')); toast('test sent', 'ok'); }); },
   'mg-gp-test': function () { run(async function () { await API.post(ep('integrations/gophish/test')); toast('GoPhish OK', 'ok'); }); },
   'mg-cert-test': function () { run(async function () { await API.post(ep('cert/test')); toast('cert request sent', 'info'); }); },
-  'mg-ts-save': function () { run(async function () { await API.post(ep('config/turnstile'), { site_key: $('#mgTsKey').value.trim(), secret_key: $('#mgTsSec').value.trim() }); toast('turnstile saved', 'ok'); }); },
-  'mg-ts-off': function () { run(async function () { await API.post(ep('config/turnstile'), {}); toast('turnstile off', 'ok'); }); }
+  'mg-ts-save': function () { run(async function () { var d = await API.post('/api/profiles/' + mgPid() + '/turnstile', { site_key: $('#mgTsKey').value.trim(), secret_key: $('#mgTsSec').value.trim() }); toast('turnstile saved' + (d.hosts_added && d.hosts_added.length ? ' - widget domains updated' : ''), 'ok'); if (d.warning) toast(d.warning, 'err'); }); },
+  'mg-ts-off': function () { run(async function () { await API.post('/api/profiles/' + mgPid() + '/turnstile', { site_key: '', secret_key: '' }); toast('turnstile off', 'ok'); }); }
 });
 
 function enc(s) { return encodeURIComponent(s); }

@@ -155,6 +155,11 @@ type cfRecord struct {
 
 // cfEnsureA creates or updates a grey-cloud (DNS only) A record.
 func cfEnsureA(token, zoneID, fqdn, ip string) error {
+	return cfEnsureARecord(token, zoneID, fqdn, ip, false)
+}
+
+// cfEnsureARecord creates or updates an A record with the requested proxy mode.
+func cfEnsureARecord(token, zoneID, fqdn, ip string, proxied bool) error {
 	want := strings.ToLower(fqdn)
 	raw, err := cfDo(token, "GET", "/zones/"+zoneID+"/dns_records?type=A&name="+url.QueryEscape(fqdn), nil)
 	if err != nil {
@@ -165,11 +170,11 @@ func cfEnsureA(token, zoneID, fqdn, ip string) error {
 		return err
 	}
 	payload := map[string]interface{}{
-		"type": "A", "name": fqdn, "content": ip, "ttl": 1, "proxied": false,
+		"type": "A", "name": fqdn, "content": ip, "ttl": 1, "proxied": proxied,
 	}
 	for _, r := range recs {
 		if strings.ToLower(r.Name) == want {
-			if r.Content == ip && !r.Proxied {
+			if r.Content == ip && r.Proxied == proxied {
 				return nil
 			}
 			_, err := cfDo(token, "PUT", "/zones/"+zoneID+"/dns_records/"+r.ID, payload)
@@ -178,6 +183,35 @@ func cfEnsureA(token, zoneID, fqdn, ip string) error {
 	}
 	_, err = cfDo(token, "POST", "/zones/"+zoneID+"/dns_records", payload)
 	return err
+}
+
+// cfSetSSLStrict switches the zone to Full (strict) TLS. This must succeed
+// before a record is proxied, otherwise Cloudflare in Flexible mode would talk
+// plain HTTP to a redirecting origin and loop.
+func cfSetSSLStrict(token, zoneID string) error {
+	_, err := cfDo(token, "PATCH", "/zones/"+zoneID+"/settings/ssl", map[string]string{"value": "strict"})
+	return err
+}
+
+// cfApplyEdgeHardening applies the same edge defaults used on the managed
+// server: minimum TLS 1.2 and HSTS. Best effort: each warning is returned
+// without aborting the deploy.
+func cfApplyEdgeHardening(token, zoneID string) []string {
+	warn := []string{}
+	if _, err := cfDo(token, "PATCH", "/zones/"+zoneID+"/settings/min_tls_version", map[string]string{"value": "1.2"}); err != nil {
+		warn = append(warn, "min_tls_version: "+err.Error())
+	}
+	hsts := map[string]interface{}{
+		"value": map[string]interface{}{
+			"strict_transport_security": map[string]interface{}{
+				"enabled": true, "max_age": 15552000, "include_subdomains": true, "preload": false,
+			},
+		},
+	}
+	if _, err := cfDo(token, "PATCH", "/zones/"+zoneID+"/settings/security_header", hsts); err != nil {
+		warn = append(warn, "security_header: "+err.Error())
+	}
+	return warn
 }
 
 // cfPublicIP reads the server's own public IPv4 from Cloudflare's trace endpoint

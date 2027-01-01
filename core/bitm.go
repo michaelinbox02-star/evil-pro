@@ -130,6 +130,10 @@ func NewBitmManager(p *HttpProxy) *BitmManager {
 // browser. Everything on a bitm host goes to the shell; the victim's address
 // bar keeps the lure path while the real page is rendered in a canvas.
 func (m *BitmManager) ServeHTTP(w http.ResponseWriter, r *http.Request, pl *Phishlet) {
+	if m.p != nil && m.p.cfg != nil && m.p.cfg.IsSleeping() {
+		m.p.respondSleep(w, r)
+		return
+	}
 	// The transport host (bitm.<domain>) is shared by every BitM phishlet on
 	// that domain, so it cannot identify the phishlet on its own. The shell
 	// sends its own host as ?h=; resolve that first so two BitM phishlets on
@@ -1083,26 +1087,29 @@ type BitmSession struct {
 	pending  map[int64]chan json.RawMessage
 	pendMu   sync.Mutex
 
-	cmd           *exec.Cmd
-	userDataDir   string
-	takeover      bool
-	restored      bool
-	restoreUser   string
-	restorePass   string
-	restoreURL    string
-	startQuery    string
-	dynamic       bool
-	providerURL   string
-	providerHost  string
-	dynamicEmail  string
-	campaignSlug  string
-	campaignToken string
-	dynamicBases  map[string]bool
-	verifyMu      sync.Mutex
-	verifyBusy    bool
-	lastVerify    time.Time
-	verifyTries   int
-	verifyBest    string
+	cmd         *exec.Cmd
+	userDataDir string
+	takeover    bool
+	restored    bool
+	// preserveProfile keeps the Chrome profile on disk when the session is
+	// closed automatically (sleep mode), so saved captures remain resumable.
+	preserveProfile bool
+	restoreUser     string
+	restorePass     string
+	restoreURL      string
+	startQuery      string
+	dynamic         bool
+	providerURL     string
+	providerHost    string
+	dynamicEmail    string
+	campaignSlug    string
+	campaignToken   string
+	dynamicBases    map[string]bool
+	verifyMu        sync.Mutex
+	verifyBusy      bool
+	lastVerify      time.Time
+	verifyTries     int
+	verifyBest      string
 
 	frameMu    sync.Mutex
 	frame      string
@@ -4598,7 +4605,7 @@ func (b *BitmSession) close() {
 		if b.cmd != nil {
 			bitmKillProcess(b.cmd)
 		}
-		if b.userDataDir != "" && !b.takeover {
+		if b.userDataDir != "" && !b.takeover && !b.preserveProfile {
 			_ = os.RemoveAll(b.userDataDir)
 		}
 		b.mu.Lock()

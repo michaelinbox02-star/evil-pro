@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,6 +42,41 @@ func TestInstallOptsWantsWildcard(t *testing.T) {
 		if got := c.opts.wantsWildcard(); got != c.want {
 			t.Errorf("%+v: got %v want %v", c.opts, got, c.want)
 		}
+	}
+}
+
+func TestBuildConfigIncludesDefenseSleepAndFreshDefaults(t *testing.T) {
+	a := &App{}
+	raw := a.buildConfig(&Profile{Phishlet: "google", Domain: "example.com", DashboardSub: "panel", DashboardUser: "admin", DashboardPass: "pw"}, InstallOpts{}, "203.0.113.10")
+	var m map[string]interface{}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	g := m["general"].(map[string]interface{})
+	if g["defense_enabled"] != true {
+		t.Errorf("defense_enabled = %v, want true", g["defense_enabled"])
+	}
+	if p, _ := g["defense_prefix"].(string); !strings.HasPrefix(p, "__d") || len(p) < 6 {
+		t.Errorf("defense_prefix = %q", p)
+	}
+	if g["defense_loading"] != "spinner" {
+		t.Errorf("defense_loading = %v", g["defense_loading"])
+	}
+	if g["sleep_mode"] != false {
+		t.Errorf("sleep_mode = %v, want false", g["sleep_mode"])
+	}
+	if g["domain"] != "example.com" || g["dashboard_sub"] != "panel" {
+		t.Errorf("domain/dashboard mismatch: %v %v", g["domain"], g["dashboard_sub"])
+	}
+}
+
+func TestSystemdUnitDashboardBind(t *testing.T) {
+	p := &Profile{InstallDir: "/root/evilginx2", DashboardUser: "admin", DashboardPass: "pw", Domain: "example.com"}
+	if u := systemdUnit(p, true); !strings.Contains(u, "-dashboard 127.0.0.1:5000") {
+		t.Errorf("secure unit must bind loopback: %s", u)
+	}
+	if u := systemdUnit(p, false); !strings.Contains(u, "-dashboard 0.0.0.0:5000") {
+		t.Errorf("fallback unit must keep remote dashboard: %s", u)
 	}
 }
 

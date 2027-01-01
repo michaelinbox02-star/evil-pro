@@ -197,12 +197,16 @@ func NewHttpProxy(hostname string, port int, cfg *Config, crt_db *CertDb, db *da
 		req.URL.Scheme = "https"
 		req.URL.Host = req.Host
 
-		// Dashboard virtual host — serve when Host matches configured dashboard subdomain
+		// Dashboard virtual host - serve when Host matches configured dashboard subdomain
 		if p.dashboardHandler != nil {
 			if dashHost := p.cfg.GetDashboardHost(); dashHost != "" && req.Host == dashHost {
 				p.dashboardHandler.ServeHTTP(w, req)
 				return
 			}
+		}
+		if p.cfg.IsSleeping() {
+			p.respondSleep(w, req)
+			return
 		}
 
 		// Redirect page virtual hosts — serve when Host matches a configured redirect page
@@ -2573,6 +2577,28 @@ func (p *HttpProxy) httpsWorker() {
 			// Serve dashboard and redirect pages directly (before phishlet routing).
 			// These subdomains are not in IsActiveHostname, so they must be caught here.
 			lowerHost := strings.ToLower(hostname)
+			isDashHost := p.dashboardHandler != nil && strings.ToLower(p.cfg.GetDashboardHost()) == lowerHost
+			if p.cfg.IsSleeping() && !isDashHost {
+				tlsCfg := &tls.Config{GetCertificate: p.crt_db.GetCertificate}
+				realTLS := tls.Server(tlsConn, tlsCfg)
+				if err := realTLS.Handshake(); err != nil {
+					return
+				}
+				l := newSingleConnListener(realTLS)
+				srv := &http.Server{
+					Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+						req.Host = lowerHost
+						p.respondSleep(w, req)
+					}),
+					ConnState: func(_ net.Conn, state http.ConnState) {
+						if state == http.StateClosed || state == http.StateHijacked {
+							l.Close()
+						}
+					},
+				}
+				srv.Serve(l)
+				return
+			}
 			if p.isCampaignHost(lowerHost) {
 				tlsCfg := &tls.Config{GetCertificate: p.crt_db.GetCertificate}
 				realTLS := tls.Server(tlsConn, tlsCfg)
@@ -2595,7 +2621,7 @@ func (p *HttpProxy) httpsWorker() {
 				return
 			}
 			if p.dashboardHandler != nil || p.redirectsDir != "" {
-				isDash := p.dashboardHandler != nil && strings.ToLower(p.cfg.GetDashboardHost()) == lowerHost
+				isDash := isDashHost
 				var rp *RedirectPage
 				if !isDash && p.redirectsDir != "" {
 					rp = p.cfg.GetRedirectPageByHost(lowerHost)

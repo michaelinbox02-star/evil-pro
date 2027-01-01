@@ -492,6 +492,10 @@ func (p *HttpProxy) serveCampaign(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if p.cfg.IsSleeping() {
+		p.respondSleep(w, r)
+		return
+	}
 	if p.handleDefenseBoot(w, r) {
 		return
 	}

@@ -272,6 +272,9 @@ type GeneralConfig struct {
 	// (real Cloudflare Turnstile widget with site/secret keys) or "spinner"
 	// (neutral loading spinner with the JS proof). Empty defaults to spinner.
 	DefenseLoading string `mapstructure:"defense_loading" json:"defense_loading" yaml:"defense_loading"`
+	// SleepMode turns all public links off while leaving the engine, dashboard
+	// and saved data reachable so the switch can be turned back on.
+	SleepMode bool `mapstructure:"sleep_mode" json:"sleep_mode" yaml:"sleep_mode"`
 }
 
 type Config struct {

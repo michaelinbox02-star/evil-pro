@@ -169,6 +169,8 @@ func (ds *DashboardServer) buildMux() http.Handler {
 	api("GET", "/api/v1/me", ds.handleMe)
 	api("GET", "/api/v1/overview", ds.handleOverview)
 	api("GET", "/api/v1/system", ds.handleSystem)
+	api("GET", "/api/v1/sleep", ds.handleSleep)
+	api("POST", "/api/v1/sleep", ds.handleSleep)
 
 	api("GET", "/api/v1/sessions", ds.handleSessions)
 	api("GET", "/api/v1/sessions/export", ds.handleSessionsExport)
