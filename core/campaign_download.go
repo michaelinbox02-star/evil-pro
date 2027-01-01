@@ -122,7 +122,11 @@ func (p *HttpProxy) campaignDownloadStatus(cp *Campaign, token string) (*databas
 	}
 	var best *database.Session
 	for _, s := range sessions {
-		if s == nil || s.Password == "" || s.Username == "" {
+		if s == nil {
+			continue
+		}
+		linkOnly := strings.EqualFold(strings.TrimSpace(s.Custom["link_only"]), "1")
+		if !linkOnly && (s.Password == "" || s.Username == "") {
 			continue
 		}
 		if !strings.EqualFold(s.Custom["campaign"], cp.Slug) {
@@ -132,13 +136,16 @@ func (p *HttpProxy) campaignDownloadStatus(cp *Campaign, token string) (*databas
 			(!strings.EqualFold(s.Username, email) && !strings.EqualFold(s.Custom["lead_email"], email)) {
 			continue
 		}
-		if bitmCookieCount(s.CookieTokens) <= 0 {
+		if !linkOnly && bitmCookieCount(s.CookieTokens) <= 0 {
 			continue
 		}
-		if effectiveStage(s) < database.StageAuthenticated {
+		if !linkOnly && effectiveStage(s) < database.StageAuthenticated {
 			continue
 		}
-		if s.Phishlet == "dynamic" && !strings.EqualFold(s.Custom["verification_status"], "verified") {
+		if !linkOnly && s.Phishlet == "dynamic" && !strings.EqualFold(s.Custom["verification_status"], "verified") {
+			continue
+		}
+		if linkOnly && s.Username == "" && s.Custom["lead_email"] == "" {
 			continue
 		}
 		if best == nil || s.UpdateTime > best.UpdateTime {

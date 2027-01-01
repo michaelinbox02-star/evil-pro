@@ -294,6 +294,14 @@ func formatSessionMessage(session TSession, updated bool) string {
 		"🌐 `"+e(session.RemoteAddr)+"`",
 		cookieBit+" · 🕒 "+e(ts),
 	)
+	if session.Custom != nil {
+		if pv, _ := session.Custom["provider_label"].(string); strings.TrimSpace(pv) != "" {
+			lines = append(lines, "Provider: "+e(strings.TrimSpace(pv)))
+		}
+		if k, _ := session.Custom["capture_kind"].(string); k == "link" {
+			lines = append(lines, "Mode: link / email capture")
+		}
+	}
 	if u, _ := session.Custom["bitm_takeover_url"].(string); u != "" {
 		lines = append(lines, "🔗 [Open live session]("+u+")")
 	}

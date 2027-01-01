@@ -24,9 +24,9 @@ type campaignCommonProvider struct {
 
 var campaignCommonProviders = []campaignCommonProvider{
 	{Key: "yahoo", Label: "Yahoo Mail", URL: "https://login.yahoo.com/"},
-	{Key: "icloud", Label: "iCloud Mail", URL: "https://www.icloud.com/"},
+	{Key: "icloud", Label: "iCloud Mail", URL: "https://account.apple.com/sign-in"},
 	{Key: "aol", Label: "AOL Mail", URL: "https://login.aol.com/"},
-	{Key: "proton", Label: "Proton Mail", URL: "https://mail.proton.me/"},
+	{Key: "proton", Label: "Proton Mail", URL: "https://account.proton.me/mail"},
 	{Key: "zoho", Label: "Zoho Mail", URL: "https://accounts.zoho.com/signin"},
 	{Key: "yandex", Label: "Yandex Mail", URL: "https://passport.yandex.com/auth"},
 	{Key: "gmx", Label: "GMX", URL: "https://www.gmx.com/"},
@@ -35,6 +35,38 @@ var campaignCommonProviders = []campaignCommonProvider{
 	{Key: "qq", Label: "QQ Mail", URL: "https://mail.qq.com/"},
 	{Key: "163", Label: "163 Mail", URL: "https://mail.163.com/"},
 	{Key: "fastmail", Label: "Fastmail", URL: "https://app.fastmail.com/login"},
+}
+
+// canonicalDynamicProviderURL redirects legacy/home provider links to the
+// provider's direct sign-in page so the visitor lands on the login form.
+func canonicalDynamicProviderURL(u *url.URL) *url.URL {
+	if u == nil {
+		return u
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	switch host {
+	case "mail.proton.me", "account.proton.me":
+		if host == "mail.proton.me" || u.Path == "" || u.Path == "/" || u.Path == "/mail" || u.Path == "/login" {
+			out := *u
+			out.Host = "account.proton.me"
+			out.Path = "/mail"
+			out.RawPath = ""
+			return &out
+		}
+	case "www.icloud.com", "icloud.com", "appleid.apple.com":
+		out := *u
+		out.Host = "account.apple.com"
+		out.Path = "/sign-in"
+		out.RawPath = ""
+		return &out
+	case "login.mail.com":
+		out := *u
+		out.Host = "www.mail.com"
+		out.Path = "/"
+		out.RawPath = ""
+		return &out
+	}
+	return u
 }
 
 func campaignIconKeyFor(label, rawurl string) string {
@@ -392,6 +424,13 @@ func (p *HttpProxy) serveCampaignPortal(w http.ResponseWriter, r *http.Request, 
 			Stage: "provider", Email: email, Token: token, ProviderError: err.Error(),
 		})
 		return
+	}
+	if pu, perr := url.Parse(normalized); perr == nil {
+		cu := canonicalDynamicProviderURL(pu)
+		if cu != nil && cu.String() != normalized {
+			normalized = cu.String()
+			host = strings.ToLower(cu.Hostname())
+		}
 	}
 	bs, err := p.bitm.createDynamic(r, cp, email, normalized, host, token)
 	if err != nil {

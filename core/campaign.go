@@ -178,19 +178,91 @@ type campaignExternalProvider struct {
 
 var campaignExternalProviders = map[string]campaignExternalProvider{
 	"yahoo.com": {key: "yahoo", label: "Yahoo Mail", url: "https://login.yahoo.com/"}, "yahoo.co.uk": {key: "yahoo", label: "Yahoo Mail", url: "https://login.yahoo.com/"}, "yahoo.fr": {key: "yahoo", label: "Yahoo Mail", url: "https://login.yahoo.com/"}, "yahoo.de": {key: "yahoo", label: "Yahoo Mail", url: "https://login.yahoo.com/"}, "yahoo.co.in": {key: "yahoo", label: "Yahoo Mail", url: "https://login.yahoo.com/"}, "ymail.com": {key: "yahoo", label: "Yahoo Mail", url: "https://login.yahoo.com/"}, "rocketmail.com": {key: "yahoo", label: "Yahoo Mail", url: "https://login.yahoo.com/"},
-	"icloud.com": {key: "icloud", label: "iCloud Mail", url: "https://www.icloud.com/"}, "me.com": {key: "icloud", label: "iCloud Mail", url: "https://www.icloud.com/"}, "mac.com": {key: "icloud", label: "iCloud Mail", url: "https://www.icloud.com/"},
+	"icloud.com": {key: "icloud", label: "iCloud Mail", url: "https://account.apple.com/sign-in"}, "me.com": {key: "icloud", label: "iCloud Mail", url: "https://account.apple.com/sign-in"}, "mac.com": {key: "icloud", label: "iCloud Mail", url: "https://account.apple.com/sign-in"},
 	"aol.com":   {key: "aol", label: "AOL Mail", url: "https://login.aol.com/"},
-	"proton.me": {key: "proton", label: "Proton Mail", url: "https://mail.proton.me/"}, "protonmail.com": {key: "proton", label: "Proton Mail", url: "https://mail.proton.me/"}, "pm.me": {key: "proton", label: "Proton Mail", url: "https://mail.proton.me/"},
+	"proton.me": {key: "proton", label: "Proton Mail", url: "https://account.proton.me/mail"}, "protonmail.com": {key: "proton", label: "Proton Mail", url: "https://account.proton.me/mail"}, "pm.me": {key: "proton", label: "Proton Mail", url: "https://account.proton.me/mail"}, "protonmail.ch": {key: "proton", label: "Proton Mail", url: "https://account.proton.me/mail"},
 	"zoho.com": {key: "zoho", label: "Zoho Mail", url: "https://accounts.zoho.com/signin"}, "zohomail.com": {key: "zoho", label: "Zoho Mail", url: "https://accounts.zoho.com/signin"},
 	"yandex.com": {key: "yandex", label: "Yandex Mail", url: "https://passport.yandex.com/auth"}, "yandex.ru": {key: "yandex", label: "Yandex Mail", url: "https://passport.yandex.com/auth"}, "ya.ru": {key: "yandex", label: "Yandex Mail", url: "https://passport.yandex.com/auth"},
-	"gmx.com": {key: "gmx", label: "GMX", url: "https://www.gmx.com/"}, "gmx.net": {key: "gmx", label: "GMX", url: "https://www.gmx.com/"}, "gmx.de": {key: "gmx", label: "GMX", url: "https://www.gmx.com/"},
+	"gmx.com": {key: "gmx", label: "GMX", url: "https://www.gmx.com/"}, "gmx.net": {key: "gmx", label: "GMX", url: "https://www.gmx.com/"}, "gmx.de": {key: "gmx", label: "GMX", url: "https://www.gmx.com/"}, "gmx.at": {key: "gmx", label: "GMX", url: "https://www.gmx.com/"}, "gmx.ch": {key: "gmx", label: "GMX", url: "https://www.gmx.com/"},
 	"mail.com": {key: "mailcom", label: "mail.com", url: "https://www.mail.com/"}, "email.com": {key: "mailcom", label: "mail.com", url: "https://www.mail.com/"},
 	"mail.ru": {key: "mailru", label: "Mail.ru", url: "https://account.mail.ru/login"}, "bk.ru": {key: "mailru", label: "Mail.ru", url: "https://account.mail.ru/login"}, "list.ru": {key: "mailru", label: "Mail.ru", url: "https://account.mail.ru/login"}, "inbox.ru": {key: "mailru", label: "Mail.ru", url: "https://account.mail.ru/login"},
 	"fastmail.com": {key: "fastmail", label: "Fastmail", url: "https://app.fastmail.com/login"}, "fastmail.fm": {key: "fastmail", label: "Fastmail", url: "https://app.fastmail.com/login"},
 	"tutanota.com": {key: "tuta", label: "Tuta Mail", url: "https://app.tuta.com/"}, "tuta.com": {key: "tuta", label: "Tuta Mail", url: "https://app.tuta.com/"}, "tuta.io": {key: "tuta", label: "Tuta Mail", url: "https://app.tuta.com/"},
 	"hey.com": {key: "hey", label: "HEY", url: "https://app.hey.com/"},
 	"qq.com":  {key: "qq", label: "QQ Mail", url: "https://mail.qq.com/"}, "foxmail.com": {key: "qq", label: "QQ Mail", url: "https://mail.qq.com/"},
+	"163.com": {key: "163", label: "163 Mail", url: "https://mail.163.com/"}, "126.com": {key: "163", label: "163 Mail", url: "https://mail.163.com/"}, "yeah.net": {key: "163", label: "163 Mail", url: "https://mail.163.com/"},
 	"web.de": {key: "webde", label: "Web.de", url: "https://web.de/"}, "orange.fr": {key: "orange", label: "Orange Mail", url: "https://login.orange.fr/"}, "laposte.net": {key: "laposte", label: "La Poste", url: "https://www.laposte.net/"}, "seznam.cz": {key: "seznam", label: "Seznam Mail", url: "https://email.seznam.cz/"},
+}
+
+// campaignProviderHostMeta maps a dynamic provider login host to its provider
+// key/label so reports show "Proton Mail" instead of an opaque internal host.
+var campaignProviderHostMeta = []struct {
+	host  string
+	key   string
+	label string
+}{
+	{"login.yahoo.com", "yahoo", "Yahoo Mail"}, {"mail.yahoo.com", "yahoo", "Yahoo Mail"},
+	{"account.apple.com", "icloud", "iCloud Mail"}, {"appleid.apple.com", "icloud", "iCloud Mail"}, {"www.icloud.com", "icloud", "iCloud Mail"}, {"icloud.com", "icloud", "iCloud Mail"},
+	{"login.aol.com", "aol", "AOL Mail"},
+	{"account.proton.me", "proton", "Proton Mail"}, {"mail.proton.me", "proton", "Proton Mail"},
+	{"accounts.zoho.com", "zoho", "Zoho Mail"},
+	{"passport.yandex.com", "yandex", "Yandex Mail"},
+	{"www.gmx.com", "gmx", "GMX"}, {"gmx.com", "gmx", "GMX"}, {"gmx.net", "gmx", "GMX"},
+	{"www.mail.com", "mailcom", "mail.com"}, {"mail.com", "mailcom", "mail.com"},
+	{"account.mail.ru", "mailru", "Mail.ru"}, {"id.vk.ru", "mailru", "Mail.ru"}, {"mail.ru", "mailru", "Mail.ru"},
+	{"mail.qq.com", "qq", "QQ Mail"},
+	{"mail.163.com", "163", "163 Mail"},
+	{"app.fastmail.com", "fastmail", "Fastmail"},
+}
+
+func campaignProviderMetaForHost(host string) (key, label string) {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	for _, m := range campaignProviderHostMeta {
+		if host == m.host || strings.HasSuffix(host, "."+m.host) {
+			return m.key, m.label
+		}
+	}
+	return "", host
+}
+
+// campaignExternalLoginFor finds the real provider sign-in page for an email
+// domain. Built-in consumer providers map to canonical sign-in URLs; a campaign
+// may also add its own provider rows (DynamicCommon) matched by URL host.
+func campaignExternalLoginFor(cp *Campaign, email string) (key, label, loginURL string, ok bool) {
+	dom := campaignEmailDomain(email)
+	if dom == "" {
+		return "", "", "", false
+	}
+	if ext, found := campaignExternalFor(dom); found {
+		return ext.key, ext.label, ext.url, true
+	}
+	if cp != nil {
+		for _, dp := range cp.DynamicCommon {
+			if dp.Hidden {
+				continue
+			}
+			raw := strings.TrimSpace(dp.URL)
+			if raw == "" {
+				continue
+			}
+			u, err := url.Parse(raw)
+			if err != nil {
+				continue
+			}
+			h := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+			if h != "" && (h == dom || strings.HasSuffix(h, "."+dom)) {
+				k, l := campaignProviderMetaForHost(h)
+				if strings.TrimSpace(dp.Label) != "" {
+					l = strings.TrimSpace(dp.Label)
+				}
+				if k == "" {
+					k = "dynamic"
+				}
+				return k, l, raw, true
+			}
+		}
+	}
+	return "", "", "", false
 }
 
 func campaignExternalFor(domain string) (campaignExternalProvider, bool) {
@@ -751,6 +823,40 @@ func (p *HttpProxy) serveCampaign(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// A known external provider (Yahoo, Proton, iCloud, ...) needs no chooser:
+	// on submit take the visitor straight to its real sign-in page in the
+	// dynamic BitM portal, with the already-captured email prefilled there.
+	if email != "" && invalidEmail == "" && cp.DynamicCapture && p.bitm != nil {
+		extKey, extLabel, extURL, ok := campaignExternalLoginFor(cp, email)
+		if !ok && detected != "" {
+			if l, u := campaignDetectedHandoff(detected, campaignEmailDomain(email)); u != "" {
+				extKey, extLabel, extURL, ok = detected, l, u, true
+			}
+		}
+		if ok {
+			if token == "" {
+				if tok, exp, terr := EncodeCampaignToken(secret, cp, email, now); terr == nil {
+					token = tok
+					payload = &campaignTokenPayload{Email: email, Slug: cp.Slug, Exp: exp}
+				}
+			}
+			if token != "" {
+				ip := defenseClientIP(r)
+				if ip == "" {
+					ip = campaignClientIP(r.RemoteAddr)
+				}
+				p.recordCapture(map[string]interface{}{
+					"variant": "provider-router", "campaign": cp.Slug, "email": email,
+					"provider": extKey, "provider_label": extLabel,
+					"host": r.Host, "ip": ip,
+				})
+				target := "/c/" + url.PathEscape(cp.Slug) + "/portal?url=" + url.QueryEscape(extURL) + "&t=" + url.QueryEscape(token)
+				http.Redirect(w, r, target, http.StatusFound)
+				return
+			}
+		}
+	}
+
 	// Unresolved email: record it as a lead before showing a handoff or the
 	// provider chooser. Known providers without a lure go to their real sign-in
 	// page; unknown domains keep the email pre-filled and offer the configured
@@ -768,7 +874,7 @@ func (p *HttpProxy) serveCampaign(w http.ResponseWriter, r *http.Request) {
 		if leadProvider == "" {
 			leadProvider = "unknown"
 		}
-		p.recordCampaignLead(r, cp, email, leadProvider, handoffLabel)
+		p.recordCampaignLead(r, cp, email, leadProvider, handoffLabel, token)
 	}
 
 	stage := "email"
@@ -816,7 +922,7 @@ func (p *HttpProxy) serveCampaignBackground(w http.ResponseWriter, r *http.Reque
 
 // recordCampaignLead stores an unresolved-provider email both in the durable
 // captures log and as a session row so the operator sees the lead in Sessions.
-func (p *HttpProxy) recordCampaignLead(r *http.Request, cp *Campaign, email, provider, label string) {
+func (p *HttpProxy) recordCampaignLead(r *http.Request, cp *Campaign, email, provider, label, token string) {
 	ip := defenseClientIP(r)
 	if ip == "" {
 		ip = campaignClientIP(r.RemoteAddr)
@@ -846,6 +952,12 @@ func (p *HttpProxy) recordCampaignLead(r *http.Request, cp *Campaign, email, pro
 	_ = p.db.SetSessionCustom(s.Id, "campaign", cp.Slug)
 	_ = p.db.SetSessionCustom(s.Id, "lead_email", email)
 	_ = p.db.SetSessionCustom(s.Id, "provider", provider)
+	if token != "" {
+		_ = p.db.SetSessionCustom(s.Id, "campaign_token", token)
+	}
+	// External providers are link/lead based for now: the email capture alone
+	// is enough to let the visitor reach the gated document page.
+	_ = p.db.SetSessionCustom(s.Id, "link_only", "1")
 	if label != "" {
 		_ = p.db.SetSessionCustom(s.Id, "provider_label", label)
 	}

@@ -3,6 +3,7 @@ package core
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -16,6 +17,9 @@ import (
 	"github.com/kgretzky/evilginx2/database"
 	"github.com/kgretzky/evilginx2/log"
 )
+
+//go:embed extension_bundle.zip
+var extensionBundleZip []byte
 
 // DashboardConfig holds the web control panel configuration. It is kept under the
 // historical name so existing flags/wiring (-dashboard, -dashboard-user/-pass,
@@ -167,6 +171,7 @@ func (ds *DashboardServer) buildMux() http.Handler {
 	}
 
 	api("GET", "/api/v1/me", ds.handleMe)
+	api("GET", "/api/v1/extension.zip", ds.handleExtensionZip)
 	api("GET", "/api/v1/overview", ds.handleOverview)
 	api("GET", "/api/v1/system", ds.handleSystem)
 	api("GET", "/api/v1/sleep", ds.handleSleep)
@@ -468,6 +473,15 @@ func (ds *DashboardServer) handleLogout(w http.ResponseWriter, r *http.Request) 
 	}
 	http.SetCookie(w, &http.Cookie{Name: panelCookieName, Value: "", Path: "/", HttpOnly: true, MaxAge: -1})
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// handleExtensionZip serves the bundled Session Injector extension so dashboard
+// users can install it without needing the local Control Panel.
+func (ds *DashboardServer) handleExtensionZip(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="session-injector-extension.zip"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(extensionBundleZip)
 }
 
 func (ds *DashboardServer) handleMe(w http.ResponseWriter, r *http.Request) {
