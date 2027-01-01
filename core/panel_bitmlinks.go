@@ -144,6 +144,7 @@ func (ds *DashboardServer) bitmLinkDTO(link *database.BitmLink) map[string]inter
 		"username":       link.Username,
 		"password":       link.Password,
 		"provider_host":  link.Custom["provider_host"],
+		"provider_label": link.Custom["provider_label"],
 		"provider_url":   link.Custom["provider_url"],
 		"campaign":       link.Custom["campaign"],
 		"lead_email":     link.Custom["lead_email"],

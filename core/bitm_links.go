@@ -168,7 +168,13 @@ func (m *BitmManager) recordBitmLinkFor(bs *BitmSession) {
 	}
 	if err := m.p.db.SaveBitmLink(link); err != nil {
 		log.Debug("bitm link registry: %v", err)
+		return
 	}
+	// A newly verified capture must appear in Live links immediately; do not
+	// let the periodic sync throttle hide it for up to two minutes.
+	m.linkSyncMu.Lock()
+	m.lastLinkSync = time.Time{}
+	m.linkSyncMu.Unlock()
 }
 
 func (m *BitmManager) touchBitmLink(token string, fn func(*database.BitmLink)) {

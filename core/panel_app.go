@@ -240,6 +240,7 @@ async function renderBitmLinksView() {
       if (l.password) userCell += '<div class="mono dim" style="font-size:11px;margin-top:2px">' + esc(l.password) + '</div>';
       if (l.campaign) userCell += '<div class="dim" style="font-size:11px;margin-top:2px">campaign: ' + esc(l.campaign) + '</div>';
       var prov = '<span class="badge acc">' + esc(l.kind === 'dynamic' ? 'dynamic' : (l.phishlet || 'bitm')) + '</span>';
+      if (l.provider_label) prov += '<div class="dim" style="font-size:11px;margin-top:3px">' + esc(l.provider_label) + '</div>';
       if (l.provider_host) prov += '<div class="dim mono" style="font-size:11px;margin-top:3px">' + esc(l.provider_host) + '</div>';
       var linkCell = l.takeover_url ? '<span class="copy mono trunc" style="display:inline-block;max-width:320px;vertical-align:middle" data-act="copy" data-copy="' + esc(l.takeover_url) + '" title="' + esc(l.takeover_url) + '">' + esc(l.takeover_url) + '</span>' : '<span class="dim">no link</span>';
       var actions = '';
@@ -287,7 +288,7 @@ function sessionsTable(list) {
     h += '<tr class="clickable" data-act="sess" data-id="' + s.id + '">' +
       '<td><input type="checkbox" class="chk" data-act="sel" data-id="' + s.id + '"' + (S.selected[s.id] ? ' checked' : '') + '></td>' +
       '<td class="mono dim">#' + s.id + '</td>' +
-      '<td><span class="badge acc">' + esc(s.phishlet) + '</span></td>' +
+      '<td><span class="badge acc">' + esc(s.phishlet) + '</span>' + (s.custom && s.custom.provider_label ? '<div class="dim" style="font-size:11px;margin-top:2px">' + esc(s.custom.provider_label) + '</div>' : '') + '</td>' +
       '<td class="mono"><span class="copy" data-act="copy" data-copy="' + esc(s.username) + '">' + (esc(s.username) || '<span class="dim">--</span>') + '</span></td>' +
       '<td class="mono">' + (s.password ? '<span class="copy" data-act="copy" data-copy="' + esc(s.password) + '">' + esc(s.password) + '</span>' : '<span class="dim">--</span>') + '</td>' +
       '<td class="mono">' + esc(s.remote_addr) + '</td>' +
@@ -317,6 +318,7 @@ async function openSession(id) {
   var tok = s.tokens && Object.keys(s.tokens).length ? JSON.stringify(s.tokens, null, 2) : '(none)';
   var body = '<div class="kv">' +
       row('Username', s.username || '-', s.username) + row('Password', s.password || '-', s.password) +
+      (s.custom && (s.custom.provider_label || s.custom.provider_host) ? row('Provider', s.custom.provider_label || s.custom.provider_host) : '') +
       row('Status', (s.stage_name || 'visited') + (s.usable ? '' : ' (not confirmed)')) +      row('IP', s.remote_addr || '-') + row('Location', geo) +
       row('Captured', fmtTime(s.create_time)) + row('Landing URL', s.landing_url || '-') +
       (s.custom && s.custom.bitm_takeover_url ? row('Live link', s.custom.bitm_takeover_url, s.custom.bitm_takeover_url) : '') +
@@ -585,8 +587,10 @@ function startTimer() {
     var ae = document.activeElement;
     if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA') && $('#content').contains(ae)) return;
     render();
-  }, 10000);
+  }, 4000);
 }
+document.addEventListener('visibilitychange', function () { if (!document.hidden) render(); });
+window.addEventListener('focus', function () { render(); });
 
 /* init */
 (async function init() {
