@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -666,12 +665,7 @@ func (a *App) handleEngineProxy(w http.ResponseWriter, r *http.Request) {
 		req.SetBasicAuth(p.DashboardUser, p.DashboardPass)
 	}
 
-	client := &http.Client{
-		Timeout: 60 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-		},
-	}
+	client := newEngineHTTPClient(60 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		jsonErr(w, 502, "engine unreachable at "+base+": "+err.Error())
@@ -727,7 +721,7 @@ func (a *App) handleEnginePing(w http.ResponseWriter, r *http.Request) {
 	if p.DashboardUser != "" || p.DashboardPass != "" {
 		req.SetBasicAuth(p.DashboardUser, p.DashboardPass)
 	}
-	client := &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	client := newEngineHTTPClient(15 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		writeJSON(w, 200, map[string]interface{}{"reachable": false, "url": base, "error": err.Error()})

@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -19,6 +21,124 @@ func (a *App) engineBase(p *Profile) string {
 	return "http://" + net.JoinHostPort(p.Host, "5000")
 }
 
+var engineCloudflareNets = func() []*net.IPNet {
+	cidrs := []string{
+		"173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
+		"141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
+		"197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+		"104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+	}
+	out := make([]*net.IPNet, 0, len(cidrs))
+	for _, c := range cidrs {
+		if _, n, err := net.ParseCIDR(c); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}()
+
+func isEngineCloudflareIP(ip net.IP) bool {
+	for _, n := range engineCloudflareNets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// engineDialContext resolves the engine host, and when it resolves to
+// Cloudflare addresses it races a small set of reachable Cloudflare edge IPs.
+// Some local networks/VPNs cannot route specific Cloudflare anycast IPs (for
+// example the .0 addresses Cloudflare DNS may return), which otherwise makes
+// the panel time out opening the same-proxied panel hostname.
+func engineDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	if net.ParseIP(host) != nil {
+		return (&net.Dialer{Timeout: 8 * time.Second}).DialContext(ctx, network, addr)
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	ips, _ := net.DefaultResolver.LookupIPAddr(lookupCtx, host)
+	cancel()
+	var candidates []string
+	seen := map[string]bool{}
+	cfHosted := false
+	for _, ip := range ips {
+		if isEngineCloudflareIP(ip.IP) {
+			cfHosted = true
+		}
+		s := ip.IP.String()
+		if !seen[s] {
+			seen[s] = true
+			candidates = append(candidates, s)
+		}
+	}
+	if cfHosted || len(candidates) == 0 {
+		for _, s := range []string{"104.16.0.1", "104.16.132.229", "104.18.32.1", "104.21.6.131", "172.67.154.220", "188.114.96.5", "188.114.97.5"} {
+			if !seen[s] {
+				seen[s] = true
+				candidates = append(candidates, s)
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		return nil, fmt.Errorf("no address for %s", host)
+	}
+	type dialRes struct {
+		c   net.Conn
+		err error
+	}
+	ch := make(chan dialRes)
+	done := make(chan struct{})
+	defer close(done)
+	for _, ip := range candidates {
+		go func(ip string) {
+			c, err := (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext(ctx, network, net.JoinHostPort(ip, port))
+			if err != nil {
+				select {
+				case ch <- dialRes{err: err}:
+				case <-done:
+				}
+				return
+			}
+			select {
+			case ch <- dialRes{c: c}:
+			case <-done:
+				_ = c.Close()
+			}
+		}(ip)
+	}
+	var lastErr error
+	for i := 0; i < len(candidates); i++ {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case r := <-ch:
+			if r.c != nil {
+				return r.c, nil
+			}
+			lastErr = r.err
+		}
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("dial %s failed", host)
+	}
+	return nil, lastErr
+}
+
+func newEngineHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+			DialContext:       engineDialContext,
+			ForceAttemptHTTP2: true,
+		},
+	}
+}
+
 // engineCall performs a server-side call against the engine API of a profile,
 // using the same credentials and TLS tolerance as the request proxy. This is what
 // lets the panel build the front Worker from engine state without a browser hop.
@@ -27,12 +147,7 @@ func (a *App) engineCall(p *Profile, method, path string, body interface{}, out 
 	if body != nil {
 		payload, _ = json.Marshal(body)
 	}
-	client := &http.Client{
-		Timeout: 60 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-		},
-	}
+	client := newEngineHTTPClient(60 * time.Second)
 	do := func(pr *Profile) (*http.Response, error) {
 		req, err := http.NewRequest(method, a.engineBase(pr)+"/api/v1/"+path, bytes.NewReader(payload))
 		if err != nil {

@@ -228,7 +228,7 @@ func engineReachable(base, user, pass string) bool {
 	if base == "" {
 		return false
 	}
-	client := &http.Client{Timeout: 6 * time.Second}
+	client := newEngineHTTPClient(6 * time.Second)
 	req, err := http.NewRequest("GET", strings.TrimRight(base, "/")+"/api/v1/me", nil)
 	if err != nil {
 		return false
